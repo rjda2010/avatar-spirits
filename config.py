@@ -1,0 +1,24 @@
+"""Shared game constants; simulation has no graphics dependencies."""
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent
+TITLE = 'AVATAR · Spirits of the Four Nations'
+VERSION = '1.6.0'
+WORLD_LIMIT = 205
+TICK_RATE = 30
+PORT = 47652
+MAX_PLAYERS = 4
+HAIRCUTS = {'sweep':'Windkam','plaits':'Dubbele vlecht','crop':'Korte krullen','knot':'Hoge knot'}
+ELEMENT_HAIR = {'air':'sweep','water':'plaits','earth':'crop','fire':'knot'}
+ELEMENTS = {
+ 'fire': {'color': (255,113,65), 'robe': (.65,.16,.10), 'accent': (1.,.66,.22), 'style': 'AGGRESSION / COMBUSTION', 'basic':'Ember fist', 'heavy':'Flame wave', 'ability':'Flame dash', 'ultimate':'Lightning', 'description':'Rapid firebolts, a burning wave, and a searing dash.'},
+ 'water': {'color': (92,210,255), 'robe': (.10,.33,.56), 'accent': (.70,.94,1.), 'style': 'FLOW / RESTORATION', 'basic':'Water whip', 'heavy':'Ice lance', 'ability':'Tidal guard', 'ultimate':'Healing rain', 'description':'Sweeping water, piercing ice, and a restorative shield.'},
+ 'earth': {'color': (193,198,106), 'robe': (.24,.36,.16), 'accent': (.88,.72,.36), 'style': 'RESOLVE / ENDURANCE', 'basic':'Stone shot', 'heavy':'Ground slam', 'ability':'Stone armor', 'ultimate':'Metal storm', 'description':'Heavy boulders, a crushing slam, and stone protection.'},
+ 'air': {'color': (197,240,221), 'robe': (.80,.64,.35), 'accent': (.83,1.,.94), 'style': 'FREEDOM / MOMENTUM', 'basic':'Gale palm', 'heavy':'Vortex', 'ability':'Wind step', 'ultimate':'Sky tempest', 'description':'Swift gusts, a pulling vortex, and an evasive air dash.'},
+}
+DEFAULT_CONTROLS = {
+    'forward':'w', 'backward':'s', 'left':'a', 'right':'d',
+    'look_left':'left', 'look_right':'right', 'look_up':'up', 'look_down':'down',
+    'jump':'space', 'dodge':'left shift', 'block':'f', 'interact':'e',
+    'heavy':'q', 'ability':'1', 'ultimate':'2', 'focus':'tab',
+    'skills':'k', 'inventory':'i', 'journal':'j', 'map':'m',
+}

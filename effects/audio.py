@@ -1,0 +1,132 @@
+"""Small original synthesized score and sound palette, replaceable with WAV assets."""
+import logging,math,time
+import numpy as np
+import pygame
+from config import ROOT
+
+class Audio:
+    def __init__(self,volume):
+        self.enabled=False;self.volume=volume;self.sounds={};self.ambient=None;self.region=None;self.wind=None
+        self.moon_music=None
+        self.retry_at=0.
+        self.open_output()
+
+    def open_output(self):
+        try:
+            if not pygame.mixer.get_init():pygame.mixer.init(22050,-16,2,512,allowedchanges=0)
+            pygame.mixer.set_num_channels(16)
+            pygame.mixer.set_reserved(3)
+            self.rate=pygame.mixer.get_init()[0];self.enabled=True
+            rng=np.random.default_rng(33)
+            for el,f in [('fire',150),('water',420),('earth',80),('air',720),('shadow',110),('ui',880)]:
+                length=.35 if el!='earth' else .5;t=np.arange(int(self.rate*length))/self.rate
+                signal=np.sin(2*np.pi*(f*t-f*.65*t*t))*np.exp(-t*13)
+                noise=rng.normal(0,1,len(t))*np.exp(-t*17)
+                signal=signal*.4+noise*(.12 if el in ('fire','earth') else .025)
+                self.sounds[el]=self.make(signal*.5)
+            t=np.arange(int(self.rate*2.4))/self.rate
+            bell=sum(np.sin(math.tau*frequency*t)*np.exp(-t*decay)*amp for frequency,decay,amp in
+                     ((138.6,1.4,.3),(278.0,2.2,.16),(447.8,3.5,.09),(799.5,5.2,.05)))
+            self.sounds['bell']=self.make(bell*np.minimum(t*130,1))
+            def ferry_bell(pitch):
+                return sum(np.sin(math.tau*pitch*ratio*t)*np.exp(-t*decay)*amp
+                           for ratio,decay,amp in ((1.,1.7,.35),(2.015,2.5,.14),(2.71,3.3,.06),(4.08,4.4,.07)))*np.minimum(t*110.,1.)
+            self.sounds['ferry_low']=self.make(ferry_bell(196.))
+            self.sounds['ferry_high']=self.make(ferry_bell(293.66))
+            self.sounds['ferry_answer']=self.make(np.r_[np.zeros(int(self.rate*.43)),ferry_bell(146.83)*.74])
+            pa=np.zeros(int(self.rate*.42))
+            self.sounds['ferry_hint']=self.make(np.concatenate((ferry_bell(196.)[:len(pa)],pa,
+                        ferry_bell(196.)[:len(pa)],pa,ferry_bell(293.66))))
+            self.sounds['ferry_glass']=self.make(ferry_bell(1256.)*.47)
+            rasp=np.convolve(rng.normal(0.,1.,len(t)),np.ones(12)/12,mode='same')
+            self.sounds['ferry_lift']=self.make((rasp*.34+np.sin(math.tau*(120.*t+43.*t*t))*.11)
+                                                *np.exp(-t*4.)*np.minimum(t*32.,1.))
+            self.sounds['ferry_count']=self.make(rasp*np.exp(-t*15.)*np.minimum(t*63.,1.)*.29)
+            chime=(np.sin(math.tau*660*t)*np.exp(-t*7)+.55*np.sin(math.tau*990*t)*np.exp(-t*9))*.20
+            self.sounds['flight_gate']=self.make(chime*np.minimum(t*180,1))
+            noise=rng.normal(0.,1.,len(t))
+            gust=np.convolve(noise,np.ones(31)/31,mode='same')*.41
+            self.sounds['wind']=self.make(gust*(.75+.22*np.cos(t*math.tau/2.4)))
+            self.ambiences={b:self.score(b) for b in ('earth','water','fire','air','boss','archive','archive_boss','crossing')}
+            self.set_volume(self.volume)
+        except (pygame.error,ValueError) as error:
+            self.enabled=False
+            self.retry_at=time.monotonic()+2.
+            logging.getLogger(__name__).warning('Audio output unavailable: %s',error)
+
+    def reconnect(self):
+        if self.enabled or time.monotonic()<self.retry_at:return
+        self.open_output()
+        if not self.enabled:self.retry_at=time.monotonic()+10.
+    def make(self,samples):
+        samples=np.clip(samples,-1,1);a=(samples*32767).astype('int16');a=np.column_stack((a,a));return pygame.sndarray.make_sound(np.ascontiguousarray(a))
+    def score(self,region):
+        # Pentatonic phrases over a soft drone. No external recordings.
+        sr=self.rate;seconds=16;t=np.arange(sr*seconds)/sr;out=np.zeros_like(t)
+        base={'earth':146.83,'water':130.81,'fire':164.81,'air':196.,'boss':110.,'archive':103.83,'archive_boss':69.30,'crossing':98.}[region]
+        for ratio,amp in [(1,.020),(1.5,.012),(2,.007)]:out+=np.sin(t*math.tau*base*ratio)*amp*(.7+.3*np.sin(t*.7))
+        notes=[0,7,12,9,4,7,2,0] if region!='boss' else [0,1,7,0,1,7,12,7]
+        if region=='archive':notes=[0,12,19,7,10,5,7,0]
+        if region=='crossing':notes=[12,12,19,7,10,5,7,0]
+        if region=='archive_boss':
+            notes=[0,7,1,6,0,12,10,1]
+            for start in np.arange(0.,seconds,.5):
+                local=np.maximum(0,t-start)
+                out+=np.sin(math.tau*(57*local-21*local*local))*np.exp(-local*13)*np.minimum(local*130,1)*(t>=start)*.10
+        for i,note in enumerate(notes):
+            start=i*2;local=np.maximum(0,t-start);mask=(t>=start)&(t<start+2.);freq=base*2**(note/12)
+            out+=np.sin(math.tau*freq*local)*np.exp(-local*2.3)*np.minimum(local*30,1)*mask*.055
+            out+=np.sin(math.tau*freq*2.001*local)*np.exp(-local*3)*np.minimum(local*30,1)*mask*.012
+        return self.make(out)
+    def ferry(self,tone):
+        if self.enabled and 'ferry_'+tone in self.sounds:self.sounds['ferry_'+tone].play()
+    def set_volume(self,v):
+        self.volume=v
+        if not self.enabled:return
+        for sound in self.sounds.values():sound.set_volume(v*.5)
+        for sound in self.ambiences.values():sound.set_volume(v*.75)
+    def update(self,region):
+        if not self.enabled or region==self.region:return
+        if self.moon_music:self.moon_music.stop()
+        self.region=region
+        if self.ambient:self.ambient.fadeout(1200)
+        self.ambient=self.ambiences[region].play(-1,fade_ms=1800)
+    def moonwake(self,stage=0,flying=False,paused=False):
+        if not self.enabled:return
+        if self.moon_music is None:
+            from effects.moonwake_music import MoonwakeMusic
+            self.moon_music=MoonwakeMusic(self.rate)
+        if self.region!='moonwake':
+            if self.ambient:self.ambient.fadeout(650)
+            self.ambient=None
+            self.glide(False)
+            self.region='moonwake'
+        self.moon_music.update(stage,flying,self.volume*(.45 if paused else 1.))
+
+    def moon_event(self,name):
+        if not self.enabled:return
+        if self.moon_music is None:
+            from effects.moonwake_music import MoonwakeMusic
+            self.moon_music=MoonwakeMusic(self.rate)
+        self.moon_music.event(name,self.volume)
+    def event(self,e,p):
+        if not self.enabled or e['kind'] not in ('cast','nova','hit','hurt','pickup','level','enemy_attack','archive_bell','archive_impact','flight_gate','perfect_dodge','counterstrike'):return
+        if 'x' in e and math.hypot(e['x']-p['x'],e['z']-p['z'])>40:return
+        if e['kind']=='flight_gate':
+            if e['player']==p['id']:self.sounds['flight_gate'].play()
+            return
+        if e['kind']=='perfect_dodge':
+            if e['player']==p['id']:self.sounds['flight_gate'].play()
+            return
+        if e['kind']=='counterstrike':self.sounds['bell'].play()
+        key='bell' if e['kind'] in ('archive_bell','archive_impact') else e.get('element','ui')
+        self.sounds.get(key,self.sounds['ui']).play()
+    def glide(self,active):
+        if not self.enabled:return
+        if active and (not self.wind or not self.wind.get_busy()):
+            self.wind=self.sounds['wind'].play(-1,fade_ms=320)
+        elif not active and self.wind:
+            self.wind.fadeout(340)
+            self.wind=None
+    def stop(self):
+        if self.enabled:pygame.mixer.stop()

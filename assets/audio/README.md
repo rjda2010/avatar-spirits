@@ -1,0 +1,1 @@
+Audio is synthesized in effects/audio.py (a short original pentatonic score and six sound timbres). Replace Audio.score and the sounds dictionary entries with pygame.mixer.Sound WAV/OGG assets to use recorded audio. Keep region keys earth, water, fire, air, boss and effect keys fire, water, earth, air, shadow, ui.
