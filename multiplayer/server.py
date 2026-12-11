@@ -4,7 +4,7 @@ from config import PORT,TICK_RATE,MAX_PLAYERS,VERSION,ROOT
 from multiplayer.networking import room_code,local_ip,packet,MAX_PACKET
 from world.simulation import Simulation
 from world.moonwake import remember_solo_flight
-from world import crossing, lanterns, tidesong
+from world import beacon, crossing, lanterns, tidesong
 from config import HAIRCUTS
 from player.progression import save_json
 log=logging.getLogger(__name__)
@@ -74,6 +74,9 @@ class RoomServer:
         tidesong.merge(profile,incoming)
         crossing.merge_checkpoint(profile,incoming)
         lanterns.merge_checkpoint(profile,incoming)
+        beacon_stage = beacon.stage(incoming)
+        if beacon.valid(beacon_stage) and beacon_stage > beacon.stage(profile):
+            profile['mistbaken'] = beacon_stage
         if incoming.get('haircut') in tuple(HAIRCUTS):
             profile['haircut']=incoming['haircut']
         return profile

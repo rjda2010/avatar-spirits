@@ -3,7 +3,7 @@ import math, random, time, copy
 from config import WORLD_LIMIT, ELEMENTS, HAIRCUTS
 from player.progression import award, max_hp, BRANCHES, ELEMENT_BRANCHES, validate_profile
 from player.animation import DURATIONS, RELEASE
-from world import crossing, flight, lanterns, tidesong
+from world import beacon, crossing, flight, lanterns, tidesong
 from world.moonwake import Moonwake
 from world.combat import (LIGHT_BUFFER_SECONDS, NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS,
                           combo_stage, impact_radius, imminent_hit, windup_duration)
@@ -72,6 +72,8 @@ class Simulation:
             raise ValueError('Move away from hostile spirits before switching characters.')
         if any(ally['id']!=pid and ally['character']['uid']==profile['uid'] for ally in self.players.values()):
             raise ValueError('This character is already in the room.')
+        for key in ('beacon_count','beacon_demo','beacon_arrival','beacon_strike'):
+            p.pop(key,None)
         previous=copy.deepcopy(p['character']);ratio=p['hp']/max_hp(previous)
         p['character']=copy.deepcopy(profile);p['hp']=max(1.,min(max_hp(profile),ratio*max_hp(profile)))
         p.update(action='idle',anim=0.,shield=0.,block=False,dash=0.,combo=0,moving=False,counter=0.,light_queued=False)
@@ -359,6 +361,7 @@ class Simulation:
         if p['gliding']:return
         if tidesong.visit(self,p):return
         if crossing.visit(self,p):return
+        if beacon.visit(self,p):return
         if lanterns.visit(self,p):return
         course=flight.at_launch(p)
         if course:

@@ -20,7 +20,7 @@ from world import crossing, tidesong
 from engine.geometry import cube,cone,sphere,ring,transformed,triangle
 from engine.moonkin import leviathan
 from engine.scenery import tide_arch, shore_pine
-from engine import element_fx
+from engine import beacon_scene, element_fx
 from world.moonwake import MOONCALF
 from engine.scenery import archive_stones, crag_mesh, flat_annulus, grass_mesh, leaf_texture, terrain_mesh, tiled_roof, trail_distance, tree_mesh, water_court
 
@@ -461,6 +461,8 @@ class Renderer:
                 part('ring',.31,1.39,-.14,(.068,.070,.052),(.82,.59,.30),-5)
             else:
                 part('sphere',.31,1.39,-.14,(.046,.046,.046),(.30,.66,.81),.14)
+        if c.get('mistbaken') == 4:
+            part('paper_lantern',.285,1.40,.12,(.083,.116,.083),(1.,.72,.35),glow=.85)
         part('wrap_lapels',0,0,0,(1.,1.,1.),trim)
         if el in ('earth','fire'):
             for side in [-1,1]:
@@ -718,6 +720,9 @@ class Renderer:
         candidates=[]
         def near(x,z,r=120):return (x-camera.target[0])**2+(z-camera.target[2])**2<r*r
         wayposts(self,viewer,t,near,candidates)
+        beacon_scene.draw(self,viewer,snapshot['time'],near,candidates)
+        if viewer and 'pilot_target' in snapshot:
+            beacon_scene.guide(self,viewer,snapshot['pilot_target'],t)
         if dusk:
             for lx,lz in (crossing.LANDING,crossing.FAR_BANK):
                 candidates.append((lx,height(lx,lz)+2.5,lz,7.,(.97,.51,.20)))

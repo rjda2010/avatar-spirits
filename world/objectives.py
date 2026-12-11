@@ -1,7 +1,7 @@
 """Journal objectives derived from the shared world and current character."""
 from dataclasses import dataclass
 from math import atan2, degrees
-from world import crossing, lanterns, tidesong
+from world import beacon, crossing, lanterns, tidesong
 
 from world.archive import KEEPER_ID, can_wear_mantle
 from world.flight import COURSES, has_glider
@@ -65,6 +65,15 @@ def objectives(snapshot, character, pin=None):
     available['story'] = story
     available['moonwake'] = moon
     available['lanterns'] = Objective(lanterns.TITLE, lanterns.instruction(character), lanterns.target(character))
+    stage = beacon.stage(character)
+    available['beacon'] = Objective(beacon.TITLE, beacon.HINTS[stage], beacon.DOCK if stage>=3 else beacon.ORGAN)
+    if stage == beacon.DONE:
+        bearer = next((p for p in snapshot['players'] if p['character']['uid']==character['uid']), None)
+        if bearer:
+            unopened = (item for item in snapshot['items'] if item['kind']=='chest' and item['id'] not in snapshot['opened'])
+            nearest = min(unopened, key=lambda item: (item['x']-bearer['x'])**2+(item['z']-bearer['z'])**2, default=None)
+            hint = 'Volg het gouden licht naar de dichtstbijzijnde ongeopende kist.' if nearest else 'Alle schatkisten zijn gevonden.'
+            available['pilot_light'] = Objective('Ises loodslicht', hint, destination(nearest) if nearest else None)
     current = crossing.stage(character)
     available['crossing'] = Objective(crossing.TITLE, crossing.instructions(character), crossing.point(current))
     available.update(WAYPOINTS)

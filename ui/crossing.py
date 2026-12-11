@@ -3,7 +3,7 @@ import math
 import pygame
 from config import ROOT, ELEMENTS, ELEMENT_HAIR, HAIRCUTS
 from world import crossing as story
-from world import tidesong, lanterns
+from world import tidesong, lanterns, beacon
 from ui.moonwake import emblem, primary, spaced
 
 INK=(12,26,30)
@@ -83,6 +83,7 @@ def menu(ui,g):
         x=left+i*width+27
         spaced(ui,tag,x,615,11,GOLD,2)
         ui.text(story.NAMES[who],x-1,636,36,CREAM,True)
+    ui.button(beacon.TITLE,(458,729,224,43),'beacon_start')
     ui.button(lanterns.TITLE,(698,729,224,43),'lantern_start')
     ui.button(tidesong.TITLE,(939,729,294,43),'moon_start')
 
@@ -229,6 +230,7 @@ def hud_prompt(ui,g,p):
         text={'invite':'Vraag Reijer naar Moonwake','report':'Vertel Reijer over de moeder','lead':'Onderzoek de maanschelp',
               'sail':'Raak de maanschelp aan','answer':'Roep de maanwalvis','revisit':'Luister naar de rivier','rift':'Luister bij de witte steen'}[node]
     elif p.get('ferry_trip'):text='De nachtveer steekt over'
+    elif beacon.prompt(p):text=beacon.prompt(p)
     elif lamp:text=lamp
     elif current=='done':
         ending=story.ending(p['character'])

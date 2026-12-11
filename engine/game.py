@@ -258,6 +258,20 @@ class Game:
         else:
             self.notify(tidesong.instruction(p['character'],self.snapshot['quest']))
 
+    def start_beacon(self):
+        from world.beacon import ORGAN
+        self.start_solo()
+        if self.state=='create':
+            self.journey_after_create=self.start_beacon
+            return
+        p=self.sim.players[self.pid]
+        x,z=ORGAN
+        p.update(x=x,z=z-2.65,y=height(x,z-2.65),yaw=0.,message_time=0.)
+        self.camera.reset(p)
+        self.camera.yaw=0.
+        self.tracked_objective='beacon'
+        self.snapshot=self.sim.snapshot()
+
     def start_lanterns(self):
         self.start_solo()
         if self.state=='create':
@@ -390,6 +404,7 @@ class Game:
                 self.dialogue={'speaker':'taro','name':'Naoufal','text':crossing.PAGES[result][0][1],'recalled':True}
         elif a=='haircut':self.cycle_hair()
         elif a=='moon_start':self.start_moonwake()
+        elif a=='beacon_start':self.start_beacon()
         elif a=='lantern_start':self.start_lanterns()
         elif a=='tide_sail':self.advance_dialogue('sail')
         elif a=='moon_replay' and self.moon:self.command('moon_retry')
@@ -440,7 +455,7 @@ class Game:
             self.set_map_pin(self.pin_cursor)
         elif a=='clear_pin' and self.panel=='map':
             self.set_map_pin(None)
-        elif a.startswith('track:') and self.panel in ('journal', 'map', 'sky','crossing','moonwake','lanterns'):
+        elif a.startswith('track:') and self.panel in ('journal', 'map', 'sky','crossing','moonwake','lanterns','beacon','inventory'):
             p = self.current()
             target = a.split(':', 1)[1]
             if p and target in objectives(self.snapshot, p['character'], self.map_pin(p)):
@@ -693,6 +708,12 @@ class Game:
             self.seen_event=event['id']
             if event['kind'].startswith('tide_'):
                 self.tide_event(event,p)
+            elif event['kind']=='beacon_checkpoint' and event['player']==self.pid:
+                self.tracked_objective='beacon'
+                if event['stage']==3:
+                    from world.beacon import DOCK
+                    self.camera.yaw=math.atan2(DOCK[0]-p['x'], DOCK[1]-p['z'])
+                self.save()
             elif event['kind']=='lantern_checkpoint' and event['player']==self.pid:
                 self.audio.event(event, p)
                 if event['progress']==1:
@@ -863,6 +884,10 @@ class Game:
         draw_snapshot=self.snapshot
         if self.state=='play':
             draw_snapshot={**self.snapshot,'players':[],'ferry_chimes':self.ferry_chimes}
+            if self.tracked_objective=='pilot_light' and p and not self.panel and not self.dialogue:
+                guide=objectives(self.snapshot,p['character']).get('pilot_light')
+                if guide and guide.position:
+                    draw_snapshot['pilot_target']=guide.position
             if self.dialogue and 'memory' in self.dialogue:draw_snapshot['ferry_memory']=self.elapsed-self.dialogue['memory']
             if self.dialogue and 'river' in self.dialogue:draw_snapshot['tide_age']=self.elapsed-self.dialogue['river']
             for pl in self.snapshot['players']:

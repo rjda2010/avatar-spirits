@@ -9,6 +9,7 @@ from world.flight import COURSES, at_launch, has_glider, medal
 from world.objectives import LANDMARK_BY_ID, SHRINES, Objective, bearing_offset, objectives
 from world.terrain import LANDMARKS, ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
 from ui import atlas
+from ui import beacon as beacon_ui
 from ui import key_labels, moonwake, crossing as ferry_ui, lantern_journal
 from world import crossing, tidesong, lanterns
 
@@ -72,6 +73,8 @@ class Interface:
                 ferry_ui.journal(self,g,p['character'])
             elif g.panel=='moonwake':
                 moonwake.journal(self,g,p['character'],snap['quest'])
+            elif g.panel=='beacon':
+                beacon_ui.journal(self,p['character'])
             elif g.panel=='lanterns':
                 lantern_journal.journal(self, p['character'], key_labels(g.settings['controls'], 'interact'))
             else:
@@ -148,6 +151,7 @@ class Interface:
                     screen=g.camera.project(tx,height(tx,tz)+4.,tz,self.w,self.h)
                     if screen and 62<screen[0]<1220 and 95<screen[1]<601:
                         self.objective_marker(*screen,9)
+            beacon_ui.signals(self,g,s,p)
             ferry_ui.hud_prompt(self,g,p)
         controls=g.settings['controls'];arts=ELEMENTS[el]
         move=key_labels(controls,'forward','left','backward','right')
@@ -347,8 +351,11 @@ class Interface:
             for i,(key,label,txt) in enumerate([('tonic','Healing tonics','Restore 65 health. Use in battle with H.'),('essence','Spirit essence','Return five to Naoufal in Lantern Haven.'),('relic','Ancient relics','Bring three to Ruben at the Air Temple for a skill point.')]):
                 x=90+i*370;self.panel((x,260,335,270));self.text(str(c['inventory'][key]),x+167,300,64,GOLD,True,True);self.text(label,x+167,389,25,INK,True,True);self.wrap(txt,x+24,443,287,17)
                 if key=='tonic':self.button('Drink tonic',(x+24,555,287,45),'tonic',c['inventory'][key]>0 and 0<p['hp']<max_hp(c),True)
+            if 'pilot_light' in choices:
+                self.button('Schakel loodslicht in',(90,590,275,44),'track:pilot_light',accent=True)
         elif panel=='journal':
             self.title('Stories of the divide','The journal','Main story, requests, and the voices you have found along the way.')
+            self.button('Het mistbaken',(998,170,194,39),'panel:beacon')
             self.button(lanterns.TITLE,(333,104,199,38),'panel:lanterns')
             self.button('De laatste overtocht',(547,104,229,38),'panel:crossing',accent=True)
             self.button('Sky Trails',(998,104,194,38),'panel:sky')
@@ -369,7 +376,7 @@ class Interface:
                 self.text('BALANCE RESTORED',90,638,21,(135,218,189),True)
             else:
                 self.button('Following main story' if selected == 'story' else 'Follow main story',(90,637,245,41),'track:story',accent=selected=='story')
-            self.text('A SMALL KINDNESS · TARO',670,240,17,GOLD)
+            self.text('A SMALL KINDNESS · NAOUFAL',670,240,17,GOLD)
             if 'taro' in choices:
                 self.wrap(choices['taro'].instruction,670,279,480,19)
                 self.button('Tracking' if selected == 'taro' else 'Track request',(670,342,187,37),'track:taro',accent=selected=='taro')

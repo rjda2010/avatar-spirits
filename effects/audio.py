@@ -40,6 +40,16 @@ class Audio:
                         ferry_bell(196.)[:len(pa)],pa,ferry_bell(293.66))))
             self.sounds['ferry_glass']=self.make(ferry_bell(1256.)*.47)
             # Each wick adds its own note. The last lantern answers with the whole phrase.
+            from world import beacon
+            notes = [ferry_bell(pitch)*.7 for pitch in beacon.PITCHES]
+            for i,note in enumerate(notes):
+                self.sounds['beacon_'+str(i)] = self.make(note)
+            gap = round(self.rate*beacon.BEAT)
+            for verse,score in enumerate(beacon.SCORES,1):
+                phrase = np.zeros(len(t) + gap*(len(score)-1))
+                for i,index in enumerate(score):
+                    phrase[i*gap:i*gap+len(t)] += notes[index]
+                self.sounds['beacon_verse'+str(verse)] = self.make(phrase)
             wick_notes = [ferry_bell(pitch) * .55 for pitch in (392., 493.88, 587.33)]
             self.sounds['lantern_2'] = self.make(wick_notes[0])
             self.sounds['lantern_3'] = self.make(wick_notes[1])
@@ -122,6 +132,12 @@ class Audio:
             self.moon_music=MoonwakeMusic(self.rate)
         self.moon_music.event(name,self.volume)
     def event(self,e,p):
+        if e['kind']=='beacon_sound':
+            if self.enabled and e['player']==p['id']:
+                for verse in ('1','2'):
+                    self.sounds['beacon_verse'+verse].stop()
+                self.sounds['beacon_'+e['sound']].play()
+            return
         if e['kind']=='lantern_checkpoint':
             sound = self.sounds.get('lantern_' + str(e['progress']))
             if self.enabled and e['player']==p['id'] and sound:

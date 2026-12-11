@@ -4,6 +4,7 @@ from config import ROOT, ELEMENTS, DEFAULT_CONTROLS, HAIRCUTS, WORLD_LIMIT
 from world.flight import valid_records
 from world.moonwake import valid_best
 from world.crossing import valid as valid_crossing
+from world import beacon
 from world.lanterns import valid as valid_lantern_progress
 SAVE_DIR=ROOT/'saves'
 BRANCHES = {'offense':('Focused strike','Flowing combo','Master of force'), 'defense':('Deep reserves','Spirit ward','Unbroken resolve'), 'mobility':('Light feet','Second wind','Boundless path')}
@@ -91,6 +92,7 @@ def validate_profile(profile):
     if not valid_records(profile.get('sky_records',{})):raise ValueError('Invalid Sky Trails records')
     if not valid_best(profile.get('moonwake_best',0)):raise ValueError('Invalid Moonwake record')
     if 'crossing' in profile and not valid_crossing(profile['crossing']):raise ValueError('Invalid ferry journal')
+    if not beacon.valid(beacon.stage(profile)):raise ValueError('Invalid beacon checkpoint')
     if not valid_lantern_progress(profile.get('lantern_trail',0)):raise ValueError('Invalid lantern trail')
     if 'haircut' in profile and profile['haircut'] not in tuple(HAIRCUTS):raise ValueError('Invalid hairstyle')
     return profile
