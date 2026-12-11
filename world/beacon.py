@@ -49,7 +49,9 @@ def prompt(player):
     if place < 3:
         return 'Luid de klok · ' + NAMES[place]
     if place == 3:
-        return 'Lees het bakenlogboek' if stage(player['character']) == 0 else 'Luister naar het baken'
+        if stage(player['character']) in (1, 2):
+            return 'Luister naar het baken'
+        return 'Lees het bakenlogboek'
     return 'Onderzoek de aanlegsteiger'
 
 
@@ -63,6 +65,22 @@ def demo_note(player, now):
     if 0 <= elapsed < len(score) * BEAT and elapsed % BEAT < BEAT * .77:
         return score[int(elapsed / BEAT)]
     return None
+
+
+def step_demo(sim, player, previous_time):
+    start = player.get('beacon_demo')
+    if start is None:
+        return
+    verse = stage(player['character'])
+    if verse not in (1, 2):
+        player.pop('beacon_demo', None)
+        return
+    score = SCORES[verse - 1]
+    beat = int((sim.time - start) / BEAT)
+    if beat >= len(score):
+        player.pop('beacon_demo', None)
+    elif beat > int((previous_time - start) / BEAT):
+        sim.emit('beacon_sound', player=player['id'], sound=str(score[beat]))
 
 
 def visit(sim, player):
@@ -80,7 +98,7 @@ def visit(sim, player):
     def listen(verse):
         player['beacon_count'] = 0
         player['beacon_demo'] = sim.time
-        sim.emit('beacon_sound', player=player['id'], sound='verse'+str(verse))
+        sim.emit('beacon_sound', player=player['id'], sound=str(SCORES[verse-1][0]))
 
     def speak(name, text):
         sim.emit('dialogue', player=player['id'], name=name, text=text)

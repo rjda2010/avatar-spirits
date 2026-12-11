@@ -259,13 +259,13 @@ class Game:
             self.notify(tidesong.instruction(p['character'],self.snapshot['quest']))
 
     def start_beacon(self):
-        from world.beacon import ORGAN
+        from world import beacon
         self.start_solo()
         if self.state=='create':
             self.journey_after_create=self.start_beacon
             return
         p=self.sim.players[self.pid]
-        x,z=ORGAN
+        x,z = beacon.DOCK if beacon.stage(p['character']) >= 3 else beacon.ORGAN
         p.update(x=x,z=z-2.65,y=height(x,z-2.65),yaw=0.,message_time=0.)
         self.camera.reset(p)
         self.camera.yaw=0.
@@ -318,6 +318,7 @@ class Game:
 
     def reset_view(self,p):
         self.camera.reset(p);self.seen_event=0;self.effects=Effects();self.dialogue=None;self.render_players={}
+        self.effects.density = self.renderer.preset['effects']
         self.last_look_at=-math.inf
         self.ferry_chimes.clear()
         self.pending_ending=None
@@ -570,6 +571,8 @@ class Game:
                     elif e.key==pygame.K_ESCAPE:self.restore_creation_screen()
                     elif e.key==pygame.K_RETURN:self.action('create' if self.state=='create' else 'join')
                     elif e.unicode and e.unicode.isprintable():setattr(self,attr,(value+e.unicode)[:18 if self.state=='create' else 64])
+                elif self.state=='connecting' and e.key==pygame.K_ESCAPE:
+                    self.action('cancel_connect')
                 elif self.state=='play':
                     if self.panel=='place_pin':
                         if e.key==pygame.K_ESCAPE:
@@ -800,6 +803,12 @@ class Game:
             self.audio.update('crossing')
             return
         if self.state=='connecting' and self.client:
+            if self.client.error:
+                error = self.client.error
+                self.disconnect()
+                self.state = 'multiplayer'
+                self.notify(error, 10)
+                return
             if self.client.snapshot and self.client.pid:
                 self.pid=self.client.pid;self.snapshot=self.client.snapshot;self.state='play';self.panel=None;self.panel_return='play';self.reset_view(self.current());self.seen_event=self.snapshot['events'][-1]['id'] if self.snapshot['events'] else 0;self.net_generation=-1
         if self.state=='play' and self.panel_return=='play':
@@ -898,7 +907,7 @@ class Game:
                 anim=max(0,pl.get('anim',0)-ahead);gait=pl.get('gait',0)+(ahead*11 if pl.get('moving') else 0)
                 draw_snapshot['players'].append({**pl,'x':pos[0],'y':pos[1],'z':pos[2],'yaw':angle,'anim':anim,'gait':gait})
         if self.state=='menu':
-            self.renderer.ctx.screen.use()
+            self.renderer.final_frame.use()
             self.renderer.ctx.viewport=(0,0,self.w,self.h)
             self.renderer.draw_ui(ui)
         elif self.state=='moonwake':

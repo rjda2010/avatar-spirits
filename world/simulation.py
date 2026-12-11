@@ -429,8 +429,10 @@ class Simulation:
         self.tell(p,'Approach a person, treasure, or shrine to interact.')
 
     def step(self,dt):
+        previous_time = self.time
         dt=min(dt,.06);self.time+=dt
         for p in self.players.values():
+            beacon.step_demo(self, p, previous_time)
             if p['id'] in self.moon_runs:
                 self.step_moon(p['id'],dt)
                 continue

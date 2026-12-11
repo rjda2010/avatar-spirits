@@ -1,5 +1,5 @@
 """Level 50 progression, permanent element, and three skill branches."""
-import json, os, uuid
+import json, os, tempfile, uuid
 from config import ROOT, ELEMENTS, DEFAULT_CONTROLS, HAIRCUTS, WORLD_LIMIT
 from world.flight import valid_records
 from world.moonwake import valid_best
@@ -26,9 +26,18 @@ def award(p,amount):
 def max_hp(p): return 100+(p['level']-1)*7+p['skills']['defense']*18
 
 def save_json(path,data):
-    SAVE_DIR.mkdir(exist_ok=True)
-    temp=path.with_suffix('.tmp')
-    temp.write_text(json.dumps(data,indent=2));os.replace(temp,path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(data, indent=2)
+    temp = tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                       prefix=path.stem+'-', suffix='.tmp', delete=False)
+    try:
+        with temp:
+            temp.write(data)
+        os.replace(temp.name, path)
+    finally:
+        if os.path.exists(temp.name):
+            os.unlink(temp.name)
+
 
 def load_profile():
     path=SAVE_DIR/'character.json'

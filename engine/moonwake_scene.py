@@ -462,7 +462,7 @@ class MoonwakeScene:
         self.spark_vao.render(moderngl.POINTS,vertices=len(stars))
         base.scene.depth_mask=True
         ctx.disable(moderngl.DEPTH_TEST|moderngl.BLEND|moderngl.PROGRAM_POINT_SIZE)
-        ctx.screen.use()
+        base.final_frame.use()
         ctx.viewport=(0,0,base.w,base.h)
         self.post['scene']=0
         self.post['pixel']=(1./base.rw,1./base.rh)

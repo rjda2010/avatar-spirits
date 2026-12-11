@@ -78,6 +78,8 @@ def standing_height(x,z,y):
 class Renderer:
     def __init__(self,w,h,quality='high'):
         self.ctx=moderngl.create_context(require=330);self.ctx.enable(moderngl.DEPTH_TEST)
+        # Keep the completed frame readable after SDL swaps the window buffers.
+        self.final_frame = self.ctx.framebuffer(self.ctx.renderbuffer((w,h), components=4))
         self.w=w;self.h=h;self.count=0;self.sky_region=(1.,1.,0.,0.)
         self.quality=quality_key(quality);self.preset=QUALITY_PRESETS[self.quality]
         self.rw=max(320,int(w*self.preset['scale']));self.rh=max(200,int(h*self.preset['scale']))
@@ -891,7 +893,7 @@ class Renderer:
             self.volumetric_fbo.use();ctx.viewport=self.volumetric_fbo.viewport
             vp=self.volumetric_program;vp['depth_texture']=7;vp['shadow_map']=1;vp['inv_vp'].write(inverse_view);vp['light_vp'].write(light_vp.T.astype('f4').tobytes());vp['eye'].value=tuple(camera.eye);vp['strength']=self.preset['fog']
             self.volumetric_vao.render(moderngl.TRIANGLE_STRIP)
-        ctx.screen.use();ctx.viewport=(0,0,self.w,self.h);ctx.disable(moderngl.DEPTH_TEST)
+        self.final_frame.use();ctx.viewport=(0,0,self.w,self.h);ctx.disable(moderngl.DEPTH_TEST)
         self.volumetric.use(8);self.post['atmosphere']=8;self.post['depth_texture']=7;self.post['focus']=camera.distance;self.post['indirect_strength']=self.preset['indirect'];self.post['post_region']=self.sky_region
         self.post['simple_post']=self.preset['simple_post']
         self.hdr.use(0);self.post['scene']=0;self.post['resolution']=(self.rw,self.rh);self.post['strength']=self.preset['bloom'];self.postvao.render(moderngl.TRIANGLE_STRIP)
@@ -919,10 +921,12 @@ class Renderer:
         ctx=self.ctx
         ctx.disable(moderngl.DEPTH_TEST);ctx.enable(moderngl.BLEND);ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
         self.texture.write(self.ui_bytes(ui));self.texture.use();self.uip['tex']=0;self.uivao.render(moderngl.TRIANGLE_STRIP);ctx.disable(moderngl.BLEND)
+        ctx.copy_framebuffer(ctx.screen, self.final_frame)
+        ctx.screen.use()
 
     def screenshot(self,path):
         from PIL import Image
-        img=Image.frombytes('RGB',(self.w,self.h),self.ctx.screen.read(components=3));img.transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(path)
+        img=Image.frombytes('RGB',(self.w,self.h),self.final_frame.read(components=3));img.transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(path)
 
     def capture_8k(self,snapshot,camera,effects,ui,t,path,viewer_id=None):
         """Render a 7680×4800 photo in tiles without an 8K gameplay framebuffer.
@@ -947,7 +951,7 @@ class Renderer:
                     self.sky_region=(1/tiles,1/tiles,col/tiles,(tiles-1-row)/tiles)
                     tile_ui=full_ui.subsurface((col*w,row*h,w,h))
                     self.render(snapshot,photo_camera,effects,tile_ui,t,0.,viewer_id=viewer_id)
-                    tile=Image.frombytes('RGB',(w,h),self.ctx.screen.read(components=3)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                    tile=Image.frombytes('RGB',(w,h),self.final_frame.read(components=3)).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
                     full.paste(tile,(col*w,row*h))
             full.save(path)
         finally:
