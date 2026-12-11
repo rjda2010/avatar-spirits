@@ -2,13 +2,22 @@ import copy, tempfile, unittest, time
 from pathlib import Path
 from unittest.mock import patch
 from player.progression import new_character,max_hp,save_profile,load_profile
-from player.roster import load_roster,save_roster,remember
+from player.roster import load_roster,load_roster_state,save_roster,remember
 from world.simulation import Simulation
 from multiplayer.server import RoomServer
 from multiplayer.client import RoomClient
 from tests.test_game import wait
 
 class RosterTests(unittest.TestCase):
+    def test_missing_active_file_recovers_last_played_slot(self):
+        with tempfile.TemporaryDirectory() as folder,patch('player.progression.SAVE_DIR',Path(folder)):
+            roster=[new_character(el,el) for el in ('air','water','earth','fire')]
+            save_roster(roster,roster[2])
+            restored,active=load_roster_state(load_profile())
+            self.assertEqual(restored,roster)
+            self.assertEqual(active,roster[2])
+            self.assertIsNot(active,restored[2])
+
     def test_legacy_migration_and_independent_saves(self):
         with tempfile.TemporaryDirectory() as folder,patch('player.progression.SAVE_DIR',Path(folder)):
             fire=new_character('Original','fire');fire.update(level=7,xp=123);fire['inventory']['relic']=4;save_profile(fire)

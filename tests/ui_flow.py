@@ -16,6 +16,11 @@ with tempfile.TemporaryDirectory(prefix='spirits-ui-qa-') as folder:
     def click(x,y):
         draw();pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(x,y)));g.events()
     try:
+        g.action('multiplayer')
+        pygame.event.post(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_RETURN,unicode='\r',mod=0))
+        g.events()
+        assert g.state=='multiplayer' and g.client is None
+        g.action('back')
         # Opening Settings must not create the preview character as a real save.
         click(200,620);assert g.panel=='settings';g.action('quality');g.action('quality');g.update(.016);draw();g.renderer.render(g.snapshot,g.camera,g.effects,g.ui.surface,g.elapsed,.016);g.save();assert not (test_root/'saves'/'character.json').exists();g.action('close')
         click(200,456);assert g.state=='create';g.name_input='Ruben';click(480,650);assert g.selected_element=='water';click(1050,733);assert g.state=='play' and g.profile['element']=='water'
@@ -30,7 +35,8 @@ with tempfile.TemporaryDirectory(prefix='spirits-ui-qa-') as folder:
         deadline=time.monotonic()+4
         while g.state!='play' and time.monotonic()<deadline:pygame.event.pump();g.update(.016);time.sleep(.02)
         assert g.state=='play' and g.current()['character']['element']=='water'
-        g.action('panel:room');draw();assert any(action=='copy_code' and enabled for rect,action,enabled in g.ui.buttons)
+        click(1040,740);assert g.panel=='room'
+        draw();assert any(action=='copy_code' and enabled for rect,action,enabled in g.ui.buttons)
         g.action('leave');assert g.state=='menu' and g.client is None and g.server is None
         print('UI integration passed: create, permanent element, learn skill, save/load, join room, leave.',flush=True)
     finally:g.disconnect();g.audio.stop();pygame.quit()

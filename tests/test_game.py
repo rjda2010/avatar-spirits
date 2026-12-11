@@ -34,6 +34,63 @@ class GameplayTests(unittest.TestCase):
             for _ in range(20):s.step(1/30)
             self.assertLess(s.enemies['target']['hp'],130,el)
             self.assertEqual(p['character']['element'],el)
+    def test_early_light_press_chains_once_at_the_normal_cooldown(self):
+        for element in ('fire','water','earth','air'):
+            with self.subTest(element=element):
+                sim=Simulation()
+                p=sim.add_player('p',new_character('Test',element))
+                sim.enemies.clear()
+                sim.command('p',{'type':'light'})
+                sim.command('p',{'type':'light'})
+                self.assertFalse(p['light_queued'])
+                for stage in (2,3):
+                    while p['cooldowns']['light']>.14:
+                        sim.step(1/30)
+                    for _ in range(4):
+                        sim.command('p',{'type':'light'})
+                    self.assertTrue(p['light_queued'])
+                    while p['cooldowns']['light']>1/30:
+                        sim.step(1/30)
+                        self.assertEqual(p['combo'],stage-1)
+                    sim.step(1/30)
+                    self.assertEqual(p['combo'],stage)
+                    self.assertFalse(p['light_queued'])
+                for _ in range(17):
+                    sim.step(1/30)
+                self.assertEqual(p['action_serial'],3)
+                casts=[e for e in sim.events if e['kind']=='cast']
+                self.assertEqual(len(casts),3)
+                damage=15 * (1.3 if element=='earth' else 1)
+                self.assertAlmostEqual(sim.projectiles[-1]['damage'],damage*1.5)
+                final_shot=sim.projectiles[-1]
+                sim.spawn_enemy('target',final_shot['x'],final_shot['z']+.4,'brute')
+                sim.step(1/30)
+                hit=next(e for e in reversed(sim.events) if e['kind']=='hit')
+                self.assertTrue(hit['finisher'])
+
+    def test_queued_light_clears_on_dodge_loss_of_control_and_character_switch(self):
+        for interrupt in ('dodge','menu','switch','knockdown'):
+            with self.subTest(interrupt=interrupt):
+                sim=Simulation()
+                p=sim.add_player('p',new_character('Test','fire'))
+                sim.enemies.clear()
+                sim.command('p',{'type':'light'})
+                for _ in range(7):
+                    sim.step(1/30)
+                sim.command('p',{'type':'light'})
+                self.assertTrue(p['light_queued'])
+                if interrupt=='menu':
+                    sim.command('p',{'type':'input','cancel_queued':True})
+                elif interrupt=='switch':
+                    sim.switch_player('p',new_character('Second','earth'))
+                elif interrupt=='knockdown':
+                    sim.damage_player(p,1000,{})
+                else:
+                    sim.command('p',{'type':'dodge'})
+                for _ in range(20):
+                    sim.step(1/30)
+                self.assertFalse(p['light_queued'])
+                self.assertEqual(len([e for e in sim.events if e['kind']=='cast']),1)
     def test_every_heavy_art_and_utility(self):
         for el in ('fire','water','earth','air'):
             s=Simulation();p=s.add_player('p',new_character(el,el));s.enemies={}
@@ -57,6 +114,16 @@ class GameplayTests(unittest.TestCase):
         self.p['shield']=0;self.s.command('a',{'type':'dodge'});self.s.damage_player(self.p,50,{});self.assertEqual(self.p['hp'],62)
     def test_block_reduces_damage(self):
         self.p['block']=True;self.s.damage_player(self.p,40,{});self.assertGreater(self.p['hp'],90)
+    def test_tonic_consumed_only_when_it_restores_health(self):
+        inventory=self.p['character']['inventory']
+        for hp in (100,0):
+            self.p['hp']=hp
+            self.s.command('a',{'type':'tonic'})
+            self.assertEqual((self.p['hp'],inventory['tonic']),(hp,3))
+        self.p['hp']=92
+        self.s.command('a',{'type':'tonic'})
+        self.assertEqual((self.p['hp'],inventory['tonic']),(100,2))
+        self.assertEqual(self.s.events[-1]['value'],8)
     def test_level_50_and_skill_validation(self):
         award(self.p['character'],10000000);self.assertEqual(self.p['character']['level'],50);self.assertEqual(self.p['character']['points'],49)
         for _ in range(5):self.s.command('a',{'type':'skill','branch':'offense'})

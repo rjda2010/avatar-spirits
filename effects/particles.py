@@ -7,7 +7,9 @@ class Effects:
     def event(self,e):
         k=e['kind'];el=e.get('element','air');color=tuple(v/255 for v in ELEMENTS.get(el,{'color':(195,91,236)})['color'])
         if k in ('hit','hurt'):
-            self.numbers.append({'x':e['x'],'z':e['z'],'y':height(e['x'],e['z'])+2.6,'text':str(e['value']),'life':1.,'color':(255,124,129) if k=='hurt' else (255,236,183)})
+            label=str(e['value'])
+            if e.get('finisher'):label+='  ×1.5'
+            self.numbers.append({'x':e['x'],'z':e['z'],'y':height(e['x'],e['z'])+2.6,'text':label,'life':1.,'color':(255,124,129) if k=='hurt' else (255,236,183)})
         if 'x' not in e:return
         if k in ('nova','cast','enemy_attack','dash','defeat','level','archive_bell','archive_impact','perfect_dodge','counterstrike'):
             self.spells.append({**e,'life':1.2 if k=='nova' else .65,'duration':1.2 if k=='nova' else .65,'color':color})

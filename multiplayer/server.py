@@ -4,7 +4,7 @@ from config import PORT,TICK_RATE,MAX_PLAYERS,VERSION,ROOT
 from multiplayer.networking import room_code,local_ip,packet,MAX_PACKET
 from world.simulation import Simulation
 from world.moonwake import remember_solo_flight
-from world import crossing, tidesong
+from world import crossing, lanterns, tidesong
 from config import HAIRCUTS
 from player.progression import save_json
 log=logging.getLogger(__name__)
@@ -66,12 +66,14 @@ class RoomServer:
         if obj.get('type') in ('input','moon_controls'):peer['input_at']=now
         self.sim.command(peer['pid'],obj)
     def room_profile(self,incoming):
+        if not isinstance(incoming,dict):raise ValueError('Choose a character before joining the room.')
         known=self.profiles.get(incoming.get('uid'))
         if known is None:return incoming
         profile=copy.deepcopy(known)
         remember_solo_flight(profile,incoming)
         tidesong.merge(profile,incoming)
         crossing.merge_checkpoint(profile,incoming)
+        lanterns.merge_checkpoint(profile,incoming)
         if incoming.get('haircut') in tuple(HAIRCUTS):
             profile['haircut']=incoming['haircut']
         return profile

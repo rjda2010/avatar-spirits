@@ -12,18 +12,27 @@ def remember(roster,profile):
     if len(roster)>=MAX_CHARACTERS:raise ValueError('All four character slots are occupied.')
     roster.append(copy.deepcopy(profile))
 
-def load_roster(active=None):
+def load_roster_state(active=None):
     path=progression.SAVE_DIR/'characters.json';roster=[]
+    active_uid=None
     if path.exists():
         try:
             data=json.loads(path.read_text())
             if data.get('version')!=1 or not isinstance(data.get('characters'),list):raise ValueError()
+            active_uid=data.get('active_uid')
             for profile in data['characters']:
                 if any(p['uid']==profile.get('uid') for p in roster):raise ValueError()
                 remember(roster,profile)
         except (ValueError,TypeError,KeyError,AttributeError) as e:
             raise ValueError('Character roster is damaged. Back up saves/characters.json before replacing it.') from e
     if active:remember(roster,active)
+    elif roster:
+        selected=next((p for p in roster if p['uid']==active_uid),roster[0])
+        active=copy.deepcopy(selected)
+    return roster,active
+
+def load_roster(active=None):
+    roster,_=load_roster_state(active)
     return roster
 
 def save_roster(roster,active):

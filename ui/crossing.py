@@ -3,7 +3,7 @@ import math
 import pygame
 from config import ROOT, ELEMENTS, ELEMENT_HAIR, HAIRCUTS
 from world import crossing as story
-from world import tidesong
+from world import tidesong, lanterns
 from ui.moonwake import emblem, primary, spaced
 
 INK=(12,26,30)
@@ -83,6 +83,7 @@ def menu(ui,g):
         x=left+i*width+27
         spaced(ui,tag,x,615,11,GOLD,2)
         ui.text(story.NAMES[who],x-1,636,36,CREAM,True)
+    ui.button(lanterns.TITLE,(698,729,224,43),'lantern_start')
     ui.button(tidesong.TITLE,(939,729,294,43),'moon_start')
 
 
@@ -223,10 +224,12 @@ def journal(ui,g,c):
 def hud_prompt(ui,g,p):
     current=story.stage(p['character'])
     node=tidesong.contact(p,g.snapshot['quest'])
+    lamp=lanterns.prompt(p)
     if node:
         text={'invite':'Vraag Sena naar Moonwake','report':'Vertel Sena over de moeder','lead':'Onderzoek de maanschelp',
               'sail':'Raak de maanschelp aan','answer':'Roep de maanwalvis','revisit':'Luister naar de rivier','rift':'Luister bij de witte steen'}[node]
     elif p.get('ferry_trip'):text='De nachtveer steekt over'
+    elif lamp:text=lamp
     elif current=='done':
         ending=story.ending(p['character'])
         if not (story.nearby(p,story.LANDING,3.8) or ending=='watch' and story.nearby(p,story.FAR_BANK,3.8)):return

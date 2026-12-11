@@ -4,6 +4,19 @@ import math
 from world.archive import KEEPER_ID, inside_hazard
 from world.terrain import ARCHIVE_ARENA
 
+NOVA_INNER_RADIUS = 8.
+NOVA_OUTER_RADIUS = 13.
+LIGHT_BUFFER_SECONDS = .15
+COMBO_WINDOW = 1.3
+
+
+def combo_stage(player, now):
+    return player['combo'] if now - player['last_attack'] < COMBO_WINDOW else 0
+
+
+def windup_duration(enemy):
+    return 1.15 if enemy['kind'] in ('boss','final') else .8
+
 
 def can_focus(enemy, player, seals, reach):
     return (enemy['hp']>0 and (enemy['id']!='rift' or len(seals)>=3)
@@ -34,4 +47,4 @@ def imminent_hit(enemy, player):
     if any(math.hypot(x-h['x'],z-h['z'])<h['r'] for h in enemy['hazards']):
         return True
     return (enemy['kind'] in ('boss','final') and enemy['phase']==2
-            and 8.<math.hypot(enemy['x']-x,enemy['z']-z)<13.)
+            and NOVA_INNER_RADIUS < math.hypot(enemy['x']-x,enemy['z']-z) < NOVA_OUTER_RADIUS)

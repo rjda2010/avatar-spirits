@@ -4,12 +4,13 @@ import pygame
 from config import ELEMENTS,TITLE,VERSION
 from player.progression import max_hp,needed,BRANCHES,ELEMENT_BRANCHES
 from world.archive import KEEPER_ID, PHASES, can_wear_mantle, distance_to
+from world.combat import combo_stage
 from world.flight import COURSES, at_launch, has_glider, medal
 from world.objectives import LANDMARK_BY_ID, SHRINES, Objective, bearing_offset, objectives
 from world.terrain import LANDMARKS, ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
-from ui.atlas import terrain_relief
-from ui import key_labels, moonwake, crossing as ferry_ui
-from world import crossing, tidesong
+from ui import atlas
+from ui import key_labels, moonwake, crossing as ferry_ui, lantern_journal
+from world import crossing, tidesong, lanterns
 
 INK=(231,235,222);MUTED=(163,188,185);GOLD=(224,192,121);DARK=(12,28,34,235)
 class Interface:
@@ -61,7 +62,7 @@ class Interface:
         elif g.state=='connecting':
             self.overlay();self.panel((300,260,680,250));self.text('Crossing the spirit paths',640,295,34,INK,True,True);self.wrap(g.client.error or g.client.status,340,365,600);self.button('Back',(510,435,260,45),'cancel_connect')
         elif g.state=='play' and p:
-            choices = objectives(snap, p['character'])
+            choices = objectives(snap, p['character'], g.map_pin(p))
             selected = g.tracked_objective if g.tracked_objective in choices else 'story'
             if g.dialogue and not g.panel:
                 ferry_ui.scene(self,g,p)
@@ -71,9 +72,13 @@ class Interface:
                 ferry_ui.journal(self,g,p['character'])
             elif g.panel=='moonwake':
                 moonwake.journal(self,g,p['character'],snap['quest'])
+            elif g.panel=='lanterns':
+                lantern_journal.journal(self, p['character'], key_labels(g.settings['controls'], 'interact'))
             else:
                 self.hud(g,snap,p,self.flight_objective(p) or choices[selected])
-                if g.panel:self.page(g,p,snap,choices,selected)
+                if g.panel:
+                    self.buttons.clear()
+                    self.page(g,p,snap,choices,selected)
                 elif g.chapter_banner:self.chapter_title(g)
         if g.notice and g.notice_time>0:
             self.panel((330,15,620,52),240);self.text(g.notice,640,29,17,GOLD,center=True)
@@ -157,6 +162,13 @@ class Interface:
                 x=392+i*100;self.panel((x,689,90,78),215);cool=p['cooldowns'][kind];locked=kind=='ultimate' and c['skills']['offense']<2
                 self.text('Locked' if locked else (f'{cool:.1f}s' if cool>0 else key.upper().replace('LEFT ','')[:8]),x+45,698,16,MUTED if cool>0 or locked else color,center=True)
                 self.wrap(label,x+8,727,76,11,MUTED)
+                if kind=='light':
+                    stage=combo_stage(p,s['time'])
+                    for step in range(3):
+                        rect=(x+10+step*24,756,20,5)
+                        lit=step<stage
+                        pygame.draw.rect(self.surface, (GOLD if stage==3 else color) if lit else MUTED,
+                                         rect, 0 if lit else 1, border_radius=2)
             self.text(f'{move} lopen    {look} rondkijken',29,673,14,INK)
             self.text(f'{controls["interact"].upper()} interact   ·   {controls["block"].upper()} block   ·   {controls["jump"].upper()} jump',29,698,13,INK)
             self.text(f"{controls['skills'].upper()} skills   {controls['inventory'].upper()} inventory   {controls['journal'].upper()} journal   {controls['map'].upper()} map",29,725,13,MUTED)
@@ -320,6 +332,7 @@ class Interface:
             for i,(label,action) in enumerate([('Return to world','close'),('Character','panel:character'),('Sky Trails','panel:sky'),('Settings','panel:settings'),('Room & companions','panel:room'),('Save & main menu','leave')]):self.button(label,(450,249+i*69,380,53),action,active=action!='panel:room' or bool(g.room_code),accent=i==0)
             self.button('Volg het getijdenlied',(866,249,273,53),'moon_start',accent=True)
             self.button('De laatste overtocht',(866,318,273,53),'panel:crossing',accent=True)
+            self.button(lanterns.TITLE,(866,387,273,53),'panel:lanterns')
         elif panel=='skills':
             self.title(f'{c["element"]} · level {c["level"]}','The bending paths',f'{c["points"]} skill points available · Earn one point per level. All three branches can be developed.')
             desc={'offense':['+18% damage to all attacks.','+18% damage. Unlock '+ELEMENTS[c['element']]['ultimate']+'.','+18% damage. Become a master of your art.'],'defense':['+18 health and 7% damage reduction.','+18 health and another 7% reduction.','+18 health and another 7% reduction.'],'mobility':['+8% move speed; 8% shorter cooldowns.','+8% move speed; 8% shorter cooldowns.','+8% move speed; 8% shorter cooldowns.']}
@@ -333,9 +346,10 @@ class Interface:
             self.title('Your belongings','Satchel & relics','Collect treasure, gather moonleaf, and free corrupted spirits.')
             for i,(key,label,txt) in enumerate([('tonic','Healing tonics','Restore 65 health. Use in battle with H.'),('essence','Spirit essence','Return five to Taro in Lantern Haven.'),('relic','Ancient relics','Bring three to Orin at the Air Temple for a skill point.')]):
                 x=90+i*370;self.panel((x,260,335,270));self.text(str(c['inventory'][key]),x+167,300,64,GOLD,True,True);self.text(label,x+167,389,25,INK,True,True);self.wrap(txt,x+24,443,287,17)
-                if key=='tonic':self.button('Drink tonic',(x+24,555,287,45),'tonic',c['inventory'][key]>0,True)
+                if key=='tonic':self.button('Drink tonic',(x+24,555,287,45),'tonic',c['inventory'][key]>0 and 0<p['hp']<max_hp(c),True)
         elif panel=='journal':
             self.title('Stories of the divide','The journal','Main story, requests, and the voices you have found along the way.')
+            self.button(lanterns.TITLE,(333,104,199,38),'panel:lanterns')
             self.button('De laatste overtocht',(547,104,229,38),'panel:crossing',accent=True)
             self.button('Sky Trails',(998,104,194,38),'panel:sky')
             self.button('Moonwake',(791,104,190,38),'panel:moonwake')
@@ -371,7 +385,9 @@ class Interface:
                 self.button('Tracking chapter' if selected=='story' else 'Track chapter',(670,633,215,41),'track:story',accent=selected=='story')
             else:
                 self.text('Look for stone tablets and the hidden western cave.',670,604,16,MUTED)
-        elif panel=='map':self.map_page(p,choices[selected],selected,s['archive']['started'])
+        elif panel in ('map','place_pin'):
+            atlas.draw(self, g, p, choices[selected], selected, s['archive']['started'])
+            if panel=='place_pin':return
         elif panel=='sky':self.sky_page(g,p,selected,s['quest']['finished'])
         elif panel=='room':
             self.title('A shared world','Your companions','Everyone shares this world’s enemies, shrines, treasure, and story.')
@@ -400,40 +416,6 @@ class Interface:
             self.button(label,(x+18,535,229,45),'switch:'+c['uid'],not active and not g.pending_switch,True)
         self.wrap('Switching is available away from hostile spirits. Health percentage, energy, and cooldowns carry over. Your current character is saved automatically.',80,637,1080,17,MUTED)
 
-    def map_page(self,p,objective,selected,archive_started):
-        self.title('The four nations','Atlas of the listening places','Mark any destination, or fast travel to places you have discovered.')
-        x0,y0,size=96,238,470
-        if self.atlas_terrain is None:
-            self.atlas_terrain=terrain_relief(size)
-        self.surface.blit(self.atlas_terrain,(x0,y0))
-        landmarks=ATLAS_LANDMARKS if archive_started else LANDMARKS
-        for lm in landmarks:
-            mx=x0+(lm['x']/430+.5)*size;mz=y0+(lm['z']/430+.5)*size;found=lm['id']=='archive' or lm['id'] in p['character']['discovered'];pygame.draw.circle(self.surface,GOLD if found else MUTED,(int(mx),int(mz)),5,0 if found else 1);self.text(lm['name'].removeprefix('The ').split()[0],mx+8,mz-5,11,INK)
-            self.buttons.append((pygame.Rect(mx-13,mz-13,26,26),'travel:'+lm['id'],found))
-        px=x0+(p['x']/430+.5)*size;pz=y0+(p['z']/430+.5)*size;pygame.draw.circle(self.surface,(239,250,233),(int(px),int(pz)),5)
-        self.text('N',x0+12,y0+10,15,GOLD)
-        pygame.draw.polygon(self.surface,GOLD,[(x0+34,y0+11),(x0+39,y0+21),(x0+29,y0+21)])
-        if objective.position is not None:
-            x,z = objective.position
-            self.objective_marker(x0+(x/430+.5)*size,y0+(z/430+.5)*size,9)
-            self.objective_marker(x0+9,y0+size+20)
-            self.text(objective.title,x0+24,y0+size+11,15,GOLD)
-        for i,lm in enumerate(landmarks):
-            found = lm['id']=='archive' or lm['id'] in p['character']['discovered']
-            y = 239 + i * 55
-            self.button('',(625,y,386,47),'travel:'+lm['id'],found)
-            self.text(lm['name'],643,y+4,17,INK if found else MUTED)
-            self.text('Fast travel' if found else 'Undiscovered',643,y+26,12,GOLD if found else MUTED)
-            target = 'waypoint:' + lm['id']
-            marked = selected == target
-            self.button('Clear' if marked else 'Mark',(1026,y,146,47),'track:story' if marked else 'track:'+target,accent=marked)
-        if has_glider(p['character']):
-            for course in COURSES.values():
-                x,z=course.launch
-                px=x0+(x/430.+.5)*size
-                pz=y0+(z/430.+.5)*size
-                pygame.draw.polygon(self.surface,(128,228,218),[(px,pz-5),(px+5,pz+4),(px-5,pz+4)])
-        self.button('Sky Trails',(625,707,187,39),'panel:sky')
 
     def sky_page(self,g,p,selected,story_finished):
         controls=g.settings['controls']

@@ -1,9 +1,10 @@
 """Level 50 progression, permanent element, and three skill branches."""
 import json, os, uuid
-from config import ROOT, ELEMENTS, DEFAULT_CONTROLS, HAIRCUTS
+from config import ROOT, ELEMENTS, DEFAULT_CONTROLS, HAIRCUTS, WORLD_LIMIT
 from world.flight import valid_records
 from world.moonwake import valid_best
 from world.crossing import valid as valid_crossing
+from world.lanterns import valid as valid_lantern_progress
 SAVE_DIR=ROOT/'saves'
 BRANCHES = {'offense':('Focused strike','Flowing combo','Master of force'), 'defense':('Deep reserves','Spirit ward','Unbroken resolve'), 'mobility':('Light feet','Second wind','Boundless path')}
 
@@ -61,6 +62,12 @@ def settings():
             if action in controls and isinstance(key,str) and key:
                 bind_key(controls,action,key)
     current['controls']=controls
+    saved_pins = current.get('map_pins')
+    current['map_pins'] = {
+        uid: point for uid, point in saved_pins.items()
+        if isinstance(point, list) and len(point) == 2
+        and all(type(value) is int and abs(value) <= WORLD_LIMIT for value in point)
+    } if isinstance(saved_pins, dict) else {}
     return current
 
 ELEMENT_BRANCHES = {
@@ -84,5 +91,6 @@ def validate_profile(profile):
     if not valid_records(profile.get('sky_records',{})):raise ValueError('Invalid Sky Trails records')
     if not valid_best(profile.get('moonwake_best',0)):raise ValueError('Invalid Moonwake record')
     if 'crossing' in profile and not valid_crossing(profile['crossing']):raise ValueError('Invalid ferry journal')
+    if not valid_lantern_progress(profile.get('lantern_trail',0)):raise ValueError('Invalid lantern trail')
     if 'haircut' in profile and profile['haircut'] not in tuple(HAIRCUTS):raise ValueError('Invalid hairstyle')
     return profile

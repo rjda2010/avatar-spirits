@@ -17,9 +17,9 @@ in vec2 uv;uniform sampler2D image;out vec4 c;void main(){c=texture(image,vec2(u
     surface.blit(shade,(0,0))
     def text(label,y,size,color,font):
         f=pygame.font.SysFont(font,size);im=f.render(label,True,color);surface.blit(im,im.get_rect(midtop=(w//2,y)))
-    text('AVATAR',204,72,(236,234,212),'Georgia');text('SPIRITS OF THE FOUR NATIONS',301,24,(222,192,121),'Avenir Next')
+    text('AVATAR',204,72,(236,234,212),'Georgia,DejaVu Serif');text('SPIRITS OF THE FOUR NATIONS',301,24,(222,192,121),'Avenir Next,Arial,DejaVu Sans')
     pygame.draw.line(surface,(175,158,105),(w//2-160,365),(w//2+160,365),1)
-    text('Entering the four nations…' if entering_world else 'Opening the spirit sea…',408,21,(207,220,209),'Helvetica Neue')
+    text('Entering the four nations…' if entering_world else 'Opening the spirit sea…',408,21,(207,220,209),'Helvetica Neue,Arial,DejaVu Sans')
     ctx.screen.use()
     ctx.disable(moderngl.DEPTH_TEST|moderngl.BLEND)
     texture=ctx.texture((w,h),3,pygame.image.tobytes(surface,'RGB'));texture.use();program['image']=0

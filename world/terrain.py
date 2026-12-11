@@ -48,12 +48,16 @@ def biome(x,z):
     if x > 55: return 'fire'
     return 'earth'
 
+def river_center(z):
+    return 34. + 8. * math.sin(z * .022)
+
+
 def ground_color(x,z):
     b=biome(x,z)
     n=.018*math.sin(x*.045+z*.037)
     colors={'earth':(.22,.39,.28),'fire':(.28,.24,.26),'water':(.67,.80,.84),'air':(.43,.57,.48)}
     c=colors[b]
-    if abs(x-(34+8*math.sin(z*.022))) < 4.2: c=(.23,.42,.38)
+    if abs(x-river_center(z)) < 4.2: c=(.23,.42,.38)
     return tuple(max(0,v+n) for v in c)
 
 LANDMARKS = [
@@ -81,7 +85,7 @@ def props():
     return out
 
 def ferry_channel(x,z):
-    return 2.<z<27. and abs(x-(34.+8.*math.sin(z*.022)))<5.
+    return 2.<z<27. and abs(x-river_center(z))<5.
 
 
 PROPS=[prop for prop in props() if archive_distance(prop[1],prop[2])>34 and not ferry_channel(prop[1],prop[2])]

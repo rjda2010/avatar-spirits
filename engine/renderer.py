@@ -4,6 +4,7 @@ import moderngl
 import pygame
 from config import ELEMENTS,ROOT
 from world.archive import KEEPER_ID, can_wear_mantle
+from world.combat import NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS, impact_radius, windup_duration
 from world.flight import COURSES, GATE_RADIUS, UPDRAFTS
 from world.terrain import height,biome,PROPS,LANDMARKS,ATLAS_LANDMARKS,ARCHIVE,ARCHIVE_BELLS,ARCHIVE_CACHE,ARCHIVE_LEVEL,archive_distance,ferry_channel
 from effects.sprites import SpriteRenderer
@@ -12,6 +13,7 @@ from engine.camera import look_at
 from engine.character_models import garments, silkwing_mesh
 from engine.cast_models import COLOURS, details, portrait_meshes
 from engine.ferry_scene import ferry_mesh, remembered_ferry, waterfront
+from engine.lantern_scene import waypost_meshes, wayposts
 from engine.tide_scene import shell_mesh, shell, listening_stone, homecoming
 from config import ELEMENT_HAIR
 from world import crossing, tidesong
@@ -52,6 +54,9 @@ class Renderer:
         self.prog=self.ctx.program(vertex_shader=VERT,fragment_shader=FRAG);self.sprites=SpriteRenderer(self.ctx)
         self.meshes={'cube':cube(),'grass':grass_mesh(),'cone':cone(),'cylinder':cone(sides=14,top=1),'sphere':sphere(24,14),'ring':ring(),'water_pool':cone(sides=48,top=1)}
         self.meshes.update(garments())
+        self.meshes.update(waypost_meshes())
+        self.meshes['unlit_lantern'] = self.meshes['paper_lantern'].copy()
+        self.meshes['unlit_lantern'][:, 9] = 0.
         self.meshes['ferry_hull']=ferry_mesh()
         self.meshes['tide_shell']=shell_mesh()
         self.meshes['thin_ripple']=flat_annulus(.988)
@@ -321,14 +326,26 @@ class Renderer:
 
     def add(self,kind,pos,scale,color,yaw=0,glow=0,alpha=1,pitch=0,roll=0):
         self.batches[kind].append((*pos,*scale,yaw,pitch,roll,*color,glow,alpha))
-    def flush(self,clear=True):
-        self.prog['instanced']=True
-        for k,items in self.batches.items():
-            if not items:continue
-            arr=np.array(items,dtype='f4');buf=self.buffers[k]
-            if arr.nbytes>buf.size:buf.orphan(arr.nbytes)
-            buf.write(arr.tobytes());self.vaos[k].render(instances=len(items))
-            if clear:items.clear()
+    def upload_instances(self):
+        draws = []
+        for kind, instances in self.batches.items():
+            if len(instances):
+                data = np.ascontiguousarray(instances, dtype='f4')
+                buffer = self.buffers[kind]
+                if data.nbytes > buffer.size:
+                    buffer.orphan(data.nbytes)
+                buffer.write(data)
+                draws.append((self.vaos[kind], len(data)))
+                self.batches[kind] = []
+        return draws
+
+    def draw_instances(self, draws):
+        self.prog['instanced'] = True
+        for vao, count in draws:
+            vao.render(instances=count)
+
+    def flush(self):
+        self.draw_instances(self.upload_instances())
 
     def person(self,p,t,npc=False,*,on_terrain=True):
         c=p['character'];el=c['element'];x,y,z=p['x'],p['y'],p['z'];yaw=p['yaw'];robe,trim=ROBES[el]
@@ -517,6 +534,20 @@ class Renderer:
         if enemy['state']=='phase_change':
             part('flat_ring',0,.15,0,(4.4,.16,4.4),glow,.91)
 
+    def nova_warning(self, enemy, progress):
+        # Two dotted boundaries follow the hillside. A third row sweeps toward the outer edge.
+        center_x, center_z = enemy['x'], enemy['z']
+        sweep = NOVA_INNER_RADIUS + (NOVA_OUTER_RADIUS - NOVA_INNER_RADIUS) * progress
+        for radius, color in ((NOVA_INNER_RADIUS, (.94, .36, .51)),
+                              (NOVA_OUTER_RADIUS, (.94, .36, .51)), (sweep, (1., .64, .37))):
+            for index in range(36):
+                angle = math.tau * index / 36
+                x = center_x + math.sin(angle) * radius
+                z = center_z + math.cos(angle) * radius
+                floor = standing_height(x, z, height(x, z))
+                self.add('cube', (x, floor + .15, z), (radius * .058, .055, .075),
+                         color, angle, glow=.9)
+
     def archive_warnings(self,hazards,progress):
         if not hazards:return
         color=(1.,.39,.15)
@@ -573,6 +604,8 @@ class Renderer:
         self.skyvao.render(moderngl.TRIANGLE_STRIP)
         ctx.enable(moderngl.DEPTH_TEST)
         candidates=[]
+        def near(x,z,r=120):return (x-camera.target[0])**2+(z-camera.target[2])**2<r*r
+        wayposts(self,viewer,t,near,candidates)
         if dusk:
             for lx,lz in (crossing.LANDING,crossing.FAR_BANK):
                 candidates.append((lx,height(lx,lz)+2.5,lz,7.,(.97,.51,.20)))
@@ -594,7 +627,6 @@ class Renderer:
         lights=candidates[:6];self.prog['local_lights'].write(np.array([l[:4] for l in lights],dtype='f4').tobytes());self.prog['light_colors'].write(np.array([l[4] for l in lights],dtype='f4').tobytes())
         self.prog['camera_vp'].write(camera.vp.T.astype('f4').tobytes())
         self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['eye'].value=tuple(camera.eye);self.prog['clock']=t;self.prog['instanced']=False
-        def near(x,z,r=120):return (x-camera.target[0])**2+(z-camera.target[2])**2<r*r
         for x,z in [(-5,3),(5,6),(-6,20),(7,30),(-20,21)]:
             if near(x,z):
                 y=height(x,z);self.add('sphere',(x,y+3.8,z),(.23,.35,.23),(1.,.60,.19),glow=1)
@@ -658,7 +690,7 @@ class Renderer:
                 if e['state']=='windup':keeper_warning=e
                 continue
             x,z=e['x'],e['z'];y=standing_height(x,z,height(x,z));boss=e['kind'] in ('boss','final');s=2.2 if boss else (1.2 if e['kind']=='brute' else .8);float_y=.7 if e['kind'] in ('wisp','wing') else 0
-            wind=e['state']=='windup';charge=max(0.,1-e['timer']/1.15) if wind else 0
+            wind=e['state']=='windup';charge=max(0.,1-e['timer']/windup_duration(e)) if wind else 0
             if e['flash']>0:x+=math.sin(t*75)*.12
             y-=charge*.20*s
             col=(.68,.56,.74) if e['flash']>0 else (.24,.18,.30)
@@ -683,11 +715,13 @@ class Renderer:
                     angle=t+math.tau*rune/8
                     self.add('sphere',(x+math.sin(angle)*s*1.7,y+s*1.3+math.sin(angle*2)*.5,z+math.cos(angle)*s*1.7),(.09,.18,.09),(.78,.35,.90),glow=1)
             if e['state']=='windup':
+                if boss and e['phase']==2:
+                    self.nova_warning(e, charge)
                 for hazard in e.get('hazards',[]):
                     self.add('flat_ring',(hazard['x'],height(hazard['x'],hazard['z'])+.13,hazard['z']),(hazard['r'],.15,hazard['r']),(.94,.38,.63),glow=1)
-                r=6.5 if boss else (3 if e['kind']=='wisp' else 2.8)
+                r=impact_radius(e)
                 self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.12,e['attack_z']),(r,.1,r),(.98,.26,.32),glow=1)
-                self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.13,e['attack_z']),(r*max(.05,1-e['timer']/1.15),.1,r*max(.05,1-e['timer']/1.15)),(1,.65,.41),glow=1)
+                self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.13,e['attack_z']),(r*max(.05,charge),.1,r*max(.05,charge)),(1,.65,.41),glow=1)
         for s in snapshot['projectiles']:
             el=s['element'];col=ELEMENTS[el]['accent'];size=.44 if el=='earth' else .24
             self.add('sphere',(s['x'],s['y'],s['z']),(size,size,size),col,t*5,0 if el=='earth' else 1)
@@ -702,7 +736,8 @@ class Renderer:
         mask=(grass[:,0]-float(camera.target[0]))**2+(grass[:,2]-float(camera.target[2]))**2<r*r
         visible=grass[mask]
         if self.quality!='high':visible=visible[::3]
-        self.batches['grass'].extend(visible.tolist())
+        if len(visible):
+            self.batches['grass'] = visible
         self.add('river',(0,0,0),(1,1,1),(.15,.62,.66),glow=-2)
         water_batches={kind:self.batches[kind][:] for kind in ('river','water_pool','archive_water')}
         for kind in water_batches:self.batches[kind].clear()
@@ -717,9 +752,11 @@ class Renderer:
         light_vp=ortho@lv;self.prog['light_vp'].write(light_vp.T.astype('f4').tobytes());self.prog['shadow_tex']=1
         self.shadowfbo.use();ctx.viewport=(0,0,self.shadow.width,self.shadow.height);ctx.clear(depth=1.)
         self.prog['depth_only']=True;self.prog['shadow_on']=False;self.white.use(1);self.prog['vp'].write(light_vp.T.astype('f4').tobytes())
-        self.prog['instanced']=False;self.draw_static(light_vp);self.flush(clear=False)
+        # Both views use identical instance data until water and effects are added.
+        opaque_instances = self.upload_instances()
+        self.prog['instanced']=False;self.draw_static(light_vp);self.draw_instances(opaque_instances)
         self.scene.use();ctx.viewport=(0,0,self.w,self.h);self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['depth_only']=False;self.prog['shadow_on']=True;self.shadow.use(1)
-        self.prog['instanced']=False;self.draw_static(camera.vp);self.flush()
+        self.prog['instanced']=False;self.draw_static(camera.vp);self.draw_instances(opaque_instances)
         ctx.copy_framebuffer(self.reflection_fbo,self.scene);self.scene.use();ctx.viewport=(0,0,self.w,self.h)
         self.reflection_color.use(6);self.reflection_depth.use(7);self.prog['reflections']=self.quality=='high'
         for kind,items in water_batches.items():self.batches[kind].extend(items)

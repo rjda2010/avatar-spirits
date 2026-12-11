@@ -1,7 +1,7 @@
 """Journal objectives derived from the shared world and current character."""
 from dataclasses import dataclass
 from math import atan2, degrees
-from world import crossing, tidesong
+from world import crossing, lanterns, tidesong
 
 from world.archive import KEEPER_ID, can_wear_mantle
 from world.flight import COURSES, has_glider
@@ -29,10 +29,12 @@ WAYPOINTS = {
 }
 
 
-def objectives(snapshot, character):
+def objectives(snapshot, character, pin=None):
     """The automatic story objective and any currently trackable alternatives."""
     quest = snapshot['quest']
     available = {}
+    if pin is not None:
+        available['pin'] = Objective('Mijn kaartspeld', 'Volg de speld naar de plek die je hebt gemarkeerd.', pin)
     witnesses={npc['id']:(npc['x'],npc['z']) for npc in crossing.cast(character)}
     if quest['finished']:
         story = archive_objective(snapshot,character)
@@ -62,6 +64,7 @@ def objectives(snapshot, character):
         story=moon
     available['story'] = story
     available['moonwake'] = moon
+    available['lanterns'] = Objective(lanterns.TITLE, lanterns.instruction(character), lanterns.target(character))
     current = crossing.stage(character)
     available['crossing'] = Objective(crossing.TITLE, crossing.instructions(character), crossing.point(current))
     available.update(WAYPOINTS)

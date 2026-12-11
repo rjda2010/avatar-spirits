@@ -1,8 +1,98 @@
 """Map relief sampled from the same terrain the player walks on."""
 import numpy as np
 import pygame
+from config import WORLD_LIMIT
 
-from world.terrain import ATLAS_LANDMARKS, ARCHIVE, height
+from world.flight import COURSES, has_glider
+from world.terrain import ATLAS_LANDMARKS, LANDMARKS, ARCHIVE, height
+
+MAP_RECT = pygame.Rect(88, 217, 480, 480)
+MAP_SPAN = 430
+PIN_COLOR = (136, 234, 229)
+
+
+def map_pixel(x, z):
+    return (round(MAP_RECT.centerx + x * MAP_RECT.width / MAP_SPAN),
+            round(MAP_RECT.centery + z * MAP_RECT.height / MAP_SPAN))
+
+
+def playable_point(x, z):
+    return tuple(round(max(-WORLD_LIMIT, min(WORLD_LIMIT, v))) for v in (x, z))
+
+
+def world_point(pixel):
+    x, y = pixel
+    return playable_point((x - MAP_RECT.centerx) * MAP_SPAN / MAP_RECT.width,
+                          (y - MAP_RECT.centery) * MAP_SPAN / MAP_RECT.height)
+
+
+def draw_pin(surface, point):
+    x, y = map_pixel(*point)
+    pygame.draw.line(surface, (13, 36, 40), (x, y), (x, y - 21), 5)
+    pygame.draw.line(surface, PIN_COLOR, (x, y), (x, y - 20), 2)
+    flag = [(x, y - 22), (x + 16, y - 17), (x, y - 12)]
+    pygame.draw.polygon(surface, PIN_COLOR, flag)
+    pygame.draw.polygon(surface, (13, 36, 40), flag, 1)
+
+
+def draw(ui, game, player, objective, selected, archive_started):
+    placing = game.panel == 'place_pin'
+    pin = game.map_pin(player)
+    ui.title('De vier naties', 'Wereldatlas',
+             'Kies een plek voor je kaartspeld.' if placing else 'Reis naar een ontdekte plek of markeer je eigen bestemming.')
+    if ui.atlas_terrain is None:
+        ui.atlas_terrain = terrain_relief(MAP_RECT.width)
+    ui.surface.blit(ui.atlas_terrain, MAP_RECT)
+    ui.text('N', MAP_RECT.x + 12, MAP_RECT.y + 9, 15, (245, 220, 162))
+    landmarks = ATLAS_LANDMARKS if archive_started else LANDMARKS
+    for i, place in enumerate(landmarks):
+        x, y = map_pixel(place['x'], place['z'])
+        found = place['id']=='archive' or place['id'] in player['character']['discovered']
+        pygame.draw.circle(ui.surface, (34, 52, 50), (x, y), 6)
+        pygame.draw.circle(ui.surface, (240, 216, 159), (x, y), 4, 0 if found else 1)
+        ui.text(place['name'].removeprefix('The ').split()[0], x + 7, y - 10, 13)
+        if placing:
+            continue
+        ui.buttons.append((pygame.Rect(x-11, y-11, 22, 22), 'travel:'+place['id'], found))
+        y = 219 + i*46
+        ui.button('', (600, y, 405, 40), 'travel:'+place['id'], found)
+        ui.text(place['name'], 614, y+7, 17)
+        ui.text('Reizen' if found else 'Onontdekt', 918, y+12, 12, (180, 207, 197))
+        target = 'waypoint:' + place['id']
+        ui.button('Gevolgd' if target==selected else 'Volgen', (1016, y, 175, 40),
+                  'track:story' if target==selected else 'track:'+target, accent=target==selected)
+
+    if has_glider(player['character']):
+        for course in COURSES.values():
+            x, y = map_pixel(*course.launch)
+            pygame.draw.polygon(ui.surface, (128,228,218), [(x,y-5),(x+5,y+4),(x-5,y+4)])
+    if objective.position is not None and selected != 'pin':
+        ui.objective_marker(*map_pixel(*objective.position), 8)
+    location = map_pixel(player['x'], player['z'])
+    pygame.draw.circle(ui.surface, (24, 39, 43), location, 6)
+    pygame.draw.circle(ui.surface, (249, 246, 227), location, 4)
+    if pin is not None and not placing:
+        draw_pin(ui.surface, pin)
+
+    if placing:
+        draw_pin(ui.surface, game.pin_cursor)
+        x, z = game.pin_cursor
+        ui.text('Kaartspeld plaatsen', 608, 242, 32, serif=True)
+        ui.wrap('Klik op de kaart. Met de pijltjestoetsen kun je de speld ook verplaatsen. Houd Shift ingedrukt voor grotere stappen.', 608, 310, 495, 20)
+        distance = round(((player['x']-x)**2+(player['z']-z)**2)**.5)
+        ui.text(f'{distance} m van je personage', 608, 445, 20, PIN_COLOR)
+        ui.button('Plaatsen en volgen', (608, 513, 255, 46), 'confirm_pin', accent=True)
+        ui.button('Annuleren · Esc', (880, 513, 225, 46), 'panel:map')
+        return
+    ui.text('Mijn kaartspeld', 604, 597, 22, PIN_COLOR, serif=True)
+    ui.button('Verplaatsen' if pin else 'Speld plaatsen', (600, 636, 183, 41), 'place_pin', accent=not pin)
+    if pin is not None:
+        ui.button('Gevolgd' if selected=='pin' else 'Volgen', (796, 636, 181, 41),
+                  'track:story' if selected=='pin' else 'track:pin', accent=selected=='pin')
+        ui.button('Verwijderen', (990, 636, 201, 41), 'clear_pin')
+    if objective.position is not None:
+        ui.text('Je volgt   '+objective.title, MAP_RECT.x, 713, 17)
+    ui.button('Sky Trails', (600, 707, 183, 39), 'panel:sky')
 
 
 def terrain_relief(size):

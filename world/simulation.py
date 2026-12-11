@@ -3,9 +3,10 @@ import math, random, time, copy
 from config import WORLD_LIMIT, ELEMENTS, HAIRCUTS
 from player.progression import award, max_hp, BRANCHES, ELEMENT_BRANCHES, validate_profile
 from player.animation import DURATIONS, RELEASE
-from world import crossing, flight, tidesong
+from world import crossing, flight, lanterns, tidesong
 from world.moonwake import Moonwake
-from world.combat import impact_radius, imminent_hit
+from world.combat import (LIGHT_BUFFER_SECONDS, NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS,
+                          combo_stage, impact_radius, imminent_hit, windup_duration)
 from world.archive import Archive, KEEPER_ID, can_wear_mantle
 from world.terrain import height, blocked, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE_ENTRY, archive_distance, LORE
 
@@ -49,6 +50,7 @@ class Simulation:
         p['points']=int(clamp(p.get('points',0),0,49))
         self.players[pid]={'id':pid,'character':p,'x':0.,'z':2.,'y':height(0,2),'vy':0.,'yaw':0.,'hp':float(max_hp(p)),'energy':100.,'cooldowns':{'light':0.,'heavy':0.,'ability':0.,'ultimate':0.,'dodge':0.},'action':'idle','anim':0.,'anim_length':.5,'gait':0.,'action_serial':0,'hit_react':0.,'shield':0.,'invuln':0.,'block':False,'combo':0,'last_attack':-9.,'down':0.,'message':'Welcome to Lantern Haven. Find Keeper Sena.','message_time':8.,'moving':False,'dash':0.}
         flight.clear(self.players[pid])
+        self.players[pid]['light_queued']=False
         self.players[pid]['counter']=0.
         self.players[pid]['ferry_focus']=crossing.stage(p) not in ('sena','done')
         self.players[pid]['tide_focus']=tidesong.active(p) and not self.players[pid]['ferry_focus']
@@ -72,7 +74,7 @@ class Simulation:
             raise ValueError('This character is already in the room.')
         previous=copy.deepcopy(p['character']);ratio=p['hp']/max_hp(previous)
         p['character']=copy.deepcopy(profile);p['hp']=max(1.,min(max_hp(profile),ratio*max_hp(profile)))
-        p.update(action='idle',anim=0.,shield=0.,block=False,dash=0.,combo=0,moving=False,counter=0.)
+        p.update(action='idle',anim=0.,shield=0.,block=False,dash=0.,combo=0,moving=False,counter=0.,light_queued=False)
         p.update(ferry_scene=None,ferry_beats=0,ferry_east=False,ferry_lights=None,
                  ferry_focus=crossing.stage(profile) not in ('sena','done'))
         p.update(tide_node=None,tide_focus=tidesong.active(profile) and not p['ferry_focus'])
@@ -92,6 +94,8 @@ class Simulation:
         p=self.players.get(pid)
         if not p or not isinstance(cmd,dict):return
         kind=cmd.get('type')
+        if kind in ('interact','travel','flight_travel','jump') or cmd.get('cancel_queued') is True:
+            p['light_queued']=False
         if pid in self.moon_runs:
             run=self.moon_runs[pid]
             if kind=='moon_controls':
@@ -128,8 +132,13 @@ class Simulation:
         elif kind=='ferry_reply':crossing.respond(self,p,cmd.get('scene'),cmd.get('answer'))
         elif kind=='haircut' and cmd.get('style') in tuple(HAIRCUTS):p['character']['haircut']=cmd['style']
         elif kind=='tonic':
-            if p['character']['inventory']['tonic']>0 and p['hp']>0:
-                p['character']['inventory']['tonic']-=1;p['hp']=min(max_hp(p['character']),p['hp']+65);self.emit('heal',x=p['x'],z=p['z'],element='water',value=65)
+            character=p['character']
+            missing=max_hp(character)-p['hp']
+            if character['inventory']['tonic']>0 and p['hp']>0 and missing>0:
+                restored=min(65,missing)
+                character['inventory']['tonic']-=1
+                p['hp']+=restored
+                self.emit('heal',x=p['x'],z=p['z'],element='water',value=restored)
         elif kind=='skill':
             b=cmd.get('branch');c=p['character']
             if b in BRANCHES and c['points']>0 and c['skills'][b]<3:
@@ -145,6 +154,7 @@ class Simulation:
 
     def start_moon_flight(self,p):
         pid=p['id']
+        p['light_queued']=False
         self.moon_runs[pid]=Moonwake()
         self.inputs[pid]={}
         p.update(moon_flying=True,tide_focus=True,ferry_focus=False,tide_node=None,moving=False,block=False,
@@ -209,13 +219,18 @@ class Simulation:
             return
         if p['gliding']:return
         c=p['character'];el=c['element'];cd=p['cooldowns']
-        if kind not in cd or cd[kind]>0:return
+        if kind not in cd:return
+        if cd[kind]>0:
+            if kind=='light' and p['action']=='light' and cd[kind]<=LIGHT_BUFFER_SECONDS:
+                p['light_queued']=True
+            return
         costs={'light':0,'heavy':22,'ability':25,'ultimate':45,'dodge':18}
         counter=kind=='heavy' and p['counter']>0.
         cost=0 if counter else costs[kind]
         if p['energy']<cost:self.tell(p,'Let your energy recover.');return
         if kind=='ultimate' and c['skills']['offense']<2:
             self.tell(p,'Unlock the second Offensive skill to awaken this art.');return
+        p['light_queued']=False
         p['energy']-=cost
         cd[kind]={'light':.34 if el=='fire' else .48,'heavy':2.4,'ability':7.,'ultimate':13.,'dodge':1.0}[kind]*(1-c['skills']['mobility']*.08)
         p['action']=kind;p['anim']=DURATIONS[kind];p['anim_length']=DURATIONS[kind];p['action_serial']+=1
@@ -236,7 +251,7 @@ class Simulation:
             dmg*=1.65
             p['counter']=0.
         if kind=='light':
-            p['combo']=p['combo']%3+1 if self.time-p['last_attack']<1.3 else 1;p['last_attack']=self.time
+            p['combo']=combo_stage(p,self.time)%3+1;p['last_attack']=self.time
         delay=RELEASE[el].get(kind,0.)
         if delay:
             self.pending.append({'at':self.time+delay,'player':p['id'],'kind':kind,'damage':dmg,'element':el,'yaw':p['yaw'],'serial':p['action_serial'],'counter':counter})
@@ -246,8 +261,9 @@ class Simulation:
         c=p['character'];dx,dz=math.sin(yaw),math.cos(yaw)
         if counter:self.emit('counterstrike',player=p['id'],x=p['x'],z=p['z'],element=el)
         if kind=='light':
-            dmg*=1.5 if p['combo']==3 else 1
-            self.projectiles.append({'id':self.seq+1,'owner':p['id'],'x':p['x']+dx,'z':p['z']+dz,'y':p['y']+2.1,'dx':dx,'dz':dz,'life':1.2,'speed':24 if el!='earth' else 17,'damage':dmg*(1.3 if el=='earth' else 1),'element':el,'pierce':False,'hit':[]})
+            finisher=p['combo']==3
+            dmg*=1.5 if finisher else 1
+            self.projectiles.append({'id':self.seq+1,'owner':p['id'],'x':p['x']+dx,'z':p['z']+dz,'y':p['y']+2.1,'dx':dx,'dz':dz,'life':1.2,'speed':24 if el!='earth' else 17,'damage':dmg*(1.3 if el=='earth' else 1),'element':el,'pierce':False,'finisher':finisher,'hit':[]})
             self.emit('cast',x=p['x']+dx,z=p['z']+dz,element=el,yaw=p['yaw'])
         elif kind=='heavy':
             if el=='water':
@@ -280,7 +296,7 @@ class Simulation:
             if element=='air' and e['kind'] not in ('boss','final'):
                 d=max(1,distance(p,e));e['x']+=(e['x']-p['x'])/d*3;e['z']+=(e['z']-p['z'])/d*3
 
-    def hurt_enemy(self,e,damage,p,element):
+    def hurt_enemy(self,e,damage,p,element,finisher=False):
         if e['hp']<=0:return
         if e['id']==KEEPER_ID:
             damage=self.archive.damage(self,e,damage)
@@ -289,7 +305,7 @@ class Simulation:
         e['hp']=max(0,e['hp']-damage);e['flash']=.16
         if e['hp']==0:e['respawn']=90.
         if element=='water':e['slow']=2.
-        self.emit('hit',x=e['x'],z=e['z'],element=element,value=int(damage))
+        self.emit('hit',x=e['x'],z=e['z'],element=element,value=int(damage),finisher=finisher)
         if e['hp']==0:
             self.emit('defeat',x=e['x'],z=e['z'],element=element)
             if e['id']==KEEPER_ID:
@@ -342,6 +358,7 @@ class Simulation:
         if p['gliding']:return
         if tidesong.visit(self,p):return
         if crossing.visit(self,p):return
+        if lanterns.visit(self,p):return
         course=flight.at_launch(p)
         if course:
             if flight.has_glider(p['character']):
@@ -416,9 +433,14 @@ class Simulation:
             for k in p['cooldowns']:p['cooldowns'][k]=max(0,p['cooldowns'][k]-dt)
             for k in ('anim','shield','invuln','message_time','dash','hit_react','counter'):p[k]=max(0,p[k]-dt)
             if p['hp']<=0:
+                p['light_queued']=False
                 p['down']-=dt
                 if p['down']<=0:self.archive.respawn(self,p)
                 continue
+            if p['light_queued'] and p['cooldowns']['light']==0:
+                p['light_queued']=False
+                if not p['gliding'] and not p.get('ferry_trip'):
+                    self.attack(p,'light')
             inp=self.inputs.get(p['id'],{})
             if not crossing.ride(p,dt) and not flight.glide_motion(self,p,inp,dt):
                 self.walk(p,inp,dt)
@@ -471,15 +493,15 @@ class Simulation:
                             if distance(p,hazard)<hazard['r']:self.damage_player(p,23,e)
                     if boss and e['phase']==2:
                         for p in targets:
-                            if distance(p,e)<13 and distance(p,e)>8:self.damage_player(p,18,e)
-                        self.emit('nova',x=e['x'],z=e['z'],element='shadow',radius=13)
+                            if NOVA_INNER_RADIUS < distance(p,e) < NOVA_OUTER_RADIUS:self.damage_player(p,18,e)
+                        self.emit('nova',x=e['x'],z=e['z'],element='shadow',radius=NOVA_OUTER_RADIUS)
                     e['state']='recover';e['timer']=1.3 if boss else 1.
             elif e['state']=='recover':
                 if e['timer']<=0:e['state']='idle'
             elif d < (34 if boss else 23):
                 e['yaw']=math.atan2(target['x']-e['x'],target['z']-e['z'])
                 if d<reach and e['timer']<=0:
-                    e['state']='windup';e['timer']=1.15 if boss else .8
+                    e['state']='windup';e['timer']=windup_duration(e)
                     e['attack_x']=target['x'];e['attack_z']=target['z'];e['hazards']=[]
                     if boss and e['phase']==2:
                         for j in range(3 if e['id']!='rift' else 5):
@@ -505,7 +527,7 @@ class Simulation:
                 for e in self.enemies.values():
                     if e['hp']<=0 or e['id'] in s['hit'] or (e['id']=='rift' and len(self.quest['seals'])<3):continue
                     if distance(s,e)<(2.7 if e['kind'] in ('boss','final') else 1.25):
-                        self.hurt_enemy(e,s['damage'],owner,s['element']);s['hit'].append(e['id'])
+                        self.hurt_enemy(e,s['damage'],owner,s['element'],finisher=s.get('finisher',False));s['hit'].append(e['id'])
                         if not s['pierce']:s['life']=0;break
             if s['life']>0:remaining.append(s)
         self.projectiles=remaining

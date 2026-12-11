@@ -3,6 +3,7 @@ import logging,math,time
 import numpy as np
 import pygame
 from config import ROOT
+from effects.landscape import Landscape
 
 class Audio:
     def __init__(self,volume):
@@ -15,7 +16,7 @@ class Audio:
         try:
             if not pygame.mixer.get_init():pygame.mixer.init(22050,-16,2,512,allowedchanges=0)
             pygame.mixer.set_num_channels(16)
-            pygame.mixer.set_reserved(3)
+            pygame.mixer.set_reserved(5)
             self.rate=pygame.mixer.get_init()[0];self.enabled=True
             rng=np.random.default_rng(33)
             for el,f in [('fire',150),('water',420),('earth',80),('air',720),('shadow',110),('ui',880)]:
@@ -38,6 +39,16 @@ class Audio:
             self.sounds['ferry_hint']=self.make(np.concatenate((ferry_bell(196.)[:len(pa)],pa,
                         ferry_bell(196.)[:len(pa)],pa,ferry_bell(293.66))))
             self.sounds['ferry_glass']=self.make(ferry_bell(1256.)*.47)
+            # Each wick adds its own note. The last lantern answers with the whole phrase.
+            wick_notes = [ferry_bell(pitch) * .55 for pitch in (392., 493.88, 587.33)]
+            self.sounds['lantern_2'] = self.make(wick_notes[0])
+            self.sounds['lantern_3'] = self.make(wick_notes[1])
+            gap = int(self.rate * .23)
+            phrase = np.zeros(len(t) + gap * 2)
+            for index, note in enumerate(wick_notes):
+                start = index * gap
+                phrase[start:start + len(t)] += note
+            self.sounds['lantern_4'] = self.make(phrase)
             rasp=np.convolve(rng.normal(0.,1.,len(t)),np.ones(12)/12,mode='same')
             self.sounds['ferry_lift']=self.make((rasp*.34+np.sin(math.tau*(120.*t+43.*t*t))*.11)
                                                 *np.exp(-t*4.)*np.minimum(t*32.,1.))
@@ -48,6 +59,7 @@ class Audio:
             gust=np.convolve(noise,np.ones(31)/31,mode='same')*.41
             self.sounds['wind']=self.make(gust*(.75+.22*np.cos(t*math.tau/2.4)))
             self.ambiences={b:self.score(b) for b in ('earth','water','fire','air','boss','archive','archive_boss','crossing')}
+            self.landscape=Landscape(self.rate,self.make)
             self.set_volume(self.volume)
         except (pygame.error,ValueError) as error:
             self.enabled=False
@@ -97,9 +109,9 @@ class Audio:
             from effects.moonwake_music import MoonwakeMusic
             self.moon_music=MoonwakeMusic(self.rate)
         if self.region!='moonwake':
+            self.leave_world()
             if self.ambient:self.ambient.fadeout(650)
             self.ambient=None
-            self.glide(False)
             self.region='moonwake'
         self.moon_music.update(stage,flying,self.volume*(.45 if paused else 1.))
 
@@ -110,6 +122,11 @@ class Audio:
             self.moon_music=MoonwakeMusic(self.rate)
         self.moon_music.event(name,self.volume)
     def event(self,e,p):
+        if e['kind']=='lantern_checkpoint':
+            sound = self.sounds.get('lantern_' + str(e['progress']))
+            if self.enabled and e['player']==p['id'] and sound:
+                sound.play()
+            return
         if not self.enabled or e['kind'] not in ('cast','nova','hit','hurt','pickup','level','enemy_attack','archive_bell','archive_impact','flight_gate','perfect_dodge','counterstrike'):return
         if 'x' in e and math.hypot(e['x']-p['x'],e['z']-p['z'])>40:return
         if e['kind']=='flight_gate':
@@ -128,5 +145,12 @@ class Audio:
         elif not active and self.wind:
             self.wind.fadeout(340)
             self.wind=None
+    def leave_world(self):
+        if self.enabled:
+            self.landscape.leave()
+            self.glide(False)
+    def update_landscape(self,player,yaw,dt,subdued):
+        if self.enabled:
+            self.landscape.update(player,yaw,dt,subdued,self.volume)
     def stop(self):
         if self.enabled:pygame.mixer.stop()
