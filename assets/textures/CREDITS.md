@@ -20,6 +20,6 @@ The built-in ImageGen tool generated the [horizon](moonwake_horizon.png) and the
 
 ## De laatste overtocht
 
-The built-in ImageGen tool painted the three [witness portraits](crossing_witnesses.png) for the title, conversations and ferry ledger. The brief specified Sena’s silver braid and shell necklace, Taro’s brass work goggles and apron, and Orin’s swept white hair and wind chimes.
+The [character portraits](crossing_portraits.jpg) were captured from the game renderer. They show the same heads, hairstyles and costumes as Reijer, Naoufal and Ruben in the game. The earlier [witness painting](crossing_witnesses.png) still supplies samples used for clothing materials.
 
 The [facial material atlas](crossing_faces.png) was generated for this game with the same tool. The renderer aligns the diffuse portraits to the eye sockets, nose, lips and chin of the sculpted heads and lights them in 3D. Woven and leather details sample the clothing in the witness painting.

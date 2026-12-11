@@ -12,7 +12,7 @@ GOLD=(230,189,120)
 MIST=(178,197,193)
 SLATE=(23,46,47)
 BLUE=(146,213,209)
-ART=ROOT/'assets'/'textures'/'crossing_witnesses.png'
+ART=ROOT/'assets'/'textures'/'crossing_portraits.jpg'
 
 
 def portrait(ui,who,size,top=.18):
@@ -79,7 +79,7 @@ def menu(ui,g):
     if g.profile:
         ui.text(g.profile['name'],74,745,17,CREAM,True)
         ui.text(g.profile['element'].upper()+'   ·   LV '+str(g.profile['level']),235,749,12,MIST)
-    for i,(who,tag) in enumerate((('sena','HOEDSTER'),('taro','TIMMERMAN'),('orin','ARCHIVARIS'))):
+    for i,(who,tag) in enumerate((('sena','HOEDER'),('taro','TIMMERMAN'),('orin','ARCHIVARIS'))):
         x=left+i*width+27
         spaced(ui,tag,x,615,11,GOLD,2)
         ui.text(story.NAMES[who],x-1,636,36,CREAM,True)

@@ -7,7 +7,7 @@ from engine.geometry import sphere, transformed
 # The witnesses keep their story ids: 'sena' is Reijer, 'taro' is Naoufal and
 # 'orin' is Ruben. (skin, hair, robe, trim)
 COLOURS = {
-    'sena': ((.80,.60,.49),(.80,.64,.38),(.12,.29,.33),(.78,.70,.47)),     # Reijer: fair, flat blond hair
+    'sena': ((.80,.60,.49),(.65,.50,.30),(.12,.29,.33),(.78,.70,.47)),     # Reijer: fair, flat blond hair
     'taro': ((.64,.43,.30),(.115,.080,.062),(.25,.37,.255),(.79,.49,.18)),  # Naoufal: dark curls, goatee
     'orin': ((.75,.55,.42),(.64,.42,.25),(.38,.48,.405),(.82,.77,.57)),     # Ruben: ginger-blond waves, goatee
 }
@@ -101,19 +101,15 @@ def haircut_mesh(style,cap):
         for side in (-1,1):
             pieces+=braid((side*.167,.228,-.081),(side*.264,-.43,.120),.056,(light,(.76,.79,.86),(1.,1.,1.)))
     elif style=='sena':
-        # Reijer: short, straight hair lying flat, parted at the side and combed across.
-        for j in range(26):
-            u=j/25
-            x=-.17+u*.36
-            shade=(1.06+.14*math.sin(j*2.7),)*3
-            pieces.append(sweep((-.055+.02*math.sin(j),.395-.02*abs(u-.3),-.10+.20*u*0),
-                                (x*.9,.43-.06*abs(u-.5),.10),
-                                (x*1.02,.262-.05*abs(u-.5)**2,.180-.07*abs(u-.5)),.040,shade))
-        for j in range(18):
-            u=j/17
-            a=-1.45+u*2.9
-            pieces.append(sweep((.0,.40,-.02),(math.sin(a)*.21,.37,math.cos(a)*.05-.10),
-                                (math.sin(a)*.19,.20,-.17+.05*abs(math.sin(a))),.045,(1.,1.,1.)))
+        # Shape the crown as one continuous cap, with a low side part.
+        hair=pieces[0]
+        x,y,z=hair[:,:3].T.copy()
+        crown=np.clip((y-.24)/.15,0.,1.)
+        part=np.exp(-((x+.064-.14*z)/.020)**2)*crown
+        hair[:,1]+=.019*crown+.009*crown*(x/.214)-.006*part
+        hair[:,0]*=1.032
+        hair[:,2]*=1.022
+        hair[:,6:9]*=1.-.18*part[:,None]
     elif style=='orin':
         # Ruben: loose waves and curls, bigger and softer than tight curls.
         curl=sphere(10,7)
