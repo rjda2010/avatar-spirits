@@ -6,7 +6,7 @@ DEFAULT_ELEMENT_ORDER=tuple(ELEMENTS)
 from engine.camera import Camera, PortraitCamera
 from engine.ferry_scene import FerryMemoryCamera, MEMORY_LENGTH
 from engine.tide_scene import RiverCamera, RIVER_LENGTH
-from engine.renderer import Renderer
+from engine.renderer import Renderer, QUALITY_ORDER, QUALITY_PRESETS, quality_key
 from engine.moonwake_scene import MoonwakeScene
 from effects.particles import Effects
 from effects.audio import Audio
@@ -27,8 +27,10 @@ from multiplayer.networking import room_code
 log=logging.getLogger(__name__)
 
 class Game:
-    def __init__(self,smoke=False):
+    def __init__(self,smoke=False,quality=None):
         pygame.mixer.pre_init(22050,-16,2,512,allowedchanges=0);pygame.init();self.settings=settings();self.w,self.h=1280,800
+        if quality:self.settings['quality']=quality
+        self.settings['quality']=quality_key(self.settings['quality'])
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION,3);pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION,3);pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK,pygame.GL_CONTEXT_PROFILE_CORE)
         pygame.display.gl_set_attribute(pygame.GL_DEPTH_SIZE,24)
         pygame.display.set_caption(TITLE+' · shaping the four nations…')
@@ -37,6 +39,7 @@ class Game:
         from engine.loading import show_loading
         show_loading(self.w,self.h)
         self.renderer=Renderer(self.w,self.h,self.settings['quality']);self.camera=Camera();self.camera.yaw=0;self.effects=Effects();self.audio=Audio(self.settings['volume']);self.ui=Interface(self.w,self.h)
+        self.effects.density=QUALITY_PRESETS[self.settings['quality']]['effects']
         self.moon_scene=MoonwakeScene(self.renderer)
         self.moon_scene.prepare(None,0.)
         self.moon=None
@@ -65,6 +68,9 @@ class Game:
         from config import VERSION
         pygame.display.set_caption(TITLE+' · '+VERSION)
     def notify(self,text,seconds=5):self.notice=str(text);self.notice_time=seconds
+    def apply_quality(self):
+        self.renderer.set_quality(self.settings['quality'])
+        self.effects.density=QUALITY_PRESETS[self.renderer.quality]['effects']
     def current(self):return next((p for p in self.snapshot['players'] if p['id']==self.pid),None)
     def save(self):
         p=self.current() if (self.sim or self.client) else None
@@ -381,7 +387,7 @@ class Game:
         elif a=='ferry_recall' and self.dialogue and self.dialogue.get('speaker')=='taro':
             result=crossing.ending(self.current()['character'])
             if result in crossing.ENDINGS:
-                self.dialogue={'speaker':'taro','name':'Taro','text':crossing.PAGES[result][0][1],'recalled':True}
+                self.dialogue={'speaker':'taro','name':'Naoufal','text':crossing.PAGES[result][0][1],'recalled':True}
         elif a=='haircut':self.cycle_hair()
         elif a=='moon_start':self.start_moonwake()
         elif a=='lantern_start':self.start_lanterns()
@@ -471,7 +477,9 @@ class Game:
         elif a.startswith('sensitivity:'):
             self.settings['sensitivity']=max(.001,min(.012,self.settings['sensitivity']+(.001 if a.endswith('+') else -.001)));save_json(ROOT/'saves'/'settings.json',self.settings)
         elif a=='quality':
-            self.settings['quality']='low' if self.settings['quality']=='high' else 'high';self.renderer.set_quality(self.settings['quality']);save_json(ROOT/'saves'/'settings.json',self.settings)
+            current=quality_key(self.settings['quality'])
+            self.settings['quality']=QUALITY_ORDER[(QUALITY_ORDER.index(current)+1)%len(QUALITY_ORDER)]
+            self.apply_quality();save_json(ROOT/'saves'/'settings.json',self.settings)
         elif a.startswith('bind:'):self.rebinding=a.split(':')[1]
     def controls(self):
         result={}
@@ -639,7 +647,7 @@ class Game:
         kind=event['kind']
         if kind=='tide_dialogue':
             node=event['node'];speaker=event['speaker'];lines=event['lines']
-            name={'sena':'Sena','shell':'De maanschelp','stone':'De luistersteen'}[speaker]
+            name={'sena':'Reijer','shell':'De maanschelp','stone':'De luistersteen'}[speaker]
             self.dialogue=dict(tide=node,speaker=speaker,name=name,lines=lines,text=lines[0],index=0)
             self.tracked_objective='moonwake'
             self.notice_time=0.;self.chapter_banner=None
@@ -653,13 +661,13 @@ class Game:
             else:
                 if event['node']=='report':
                     self.tracked_objective='moonwake' if tidesong.stone_ready(p['character'],self.snapshot['quest']) else 'story'
-                    self.chapter_banner=('Het getijdenlied','Sena heeft het antwoord van de maanwalvis opgetekend.',self.elapsed)
+                    self.chapter_banner=('Het getijdenlied','Reijer heeft het antwoord van de maanwalvis opgetekend.',self.elapsed)
                 else:self.notify(tidesong.instruction(p['character'],self.snapshot['quest']))
             self.save()
         elif kind=='tide_cancel':
             self.dialogue=None
         elif kind=='tide_hint':
-            self.notify('Vanuit Haven antwoordt een lage stem. Sena zal haar herkennen.')
+            self.notify('Vanuit Haven antwoordt een lage stem. Reijer zal haar herkennen.')
         elif kind=='tide_launch':
             self.moon=self.sim.moon_runs.get(self.pid) if self.sim else Moonwake()
             if self.moon is None:return

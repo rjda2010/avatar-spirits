@@ -1,0 +1,7 @@
+Pak de hele ZIP uit in een korte map, bijvoorbeeld C:\Users\<jouw naam>\Games. Een heel lang pad (diep weggestopte mappen) zorgt ervoor dat Windows bestanden overslaat en de game niet start.
+Windows (64-bit): dubbelklik op Launch Spirits.exe of Launch Spirits.bat. Installeer zo nodig Python 3.13 of 3.12 met de Python Launcher. De eerste start installeert de pakketten via internet.
+Mac: open Launch Spirits.command.
+
+Trage pc? Ga naar Settings > GRAFISCHE KWALITEIT en klik tot je Laag of Zeer laag ziet. Druk op F3 om de FPS te zien.
+
+Multiplayer: gebruik hetzelfde wifi-netwerk en dezelfde spelversie. Maak op elk apparaat een personage. Kies op de host Multiplayer > Create room. Druk op P voor de code. Kies op de andere laptop Multiplayer > Join room en plak de code.

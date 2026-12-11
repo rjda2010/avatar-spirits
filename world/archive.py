@@ -62,7 +62,7 @@ class Archive:
             return False
         if not self.started:
             if distance_to(player,ARCHIVE_ARENA)<6 or any(distance_to(player,(b['x'],b['z']))<4.5 for b in ARCHIVE_BELLS):
-                sim.tell(player,'The inscriptions are silent. Speak with Keeper Sena after restoring balance.')
+                sim.tell(player,'The inscriptions are silent. Speak with Keeper Reijer after restoring balance.')
                 return True
             return False
         if self.completed and distance_to(player,ARCHIVE_CACHE)<4.7:

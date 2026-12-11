@@ -157,7 +157,7 @@ def waterfront(renderer, viewer, t, world_time, chimes):
         add('sphere',(wx+.38,wy+.846,wz+.28),(.105,)*3,(.075,.43,.58),glow=-5)
         add('sphere',(wx+.338,wy+.902,wz+.358),(.019,.021,.013),(.72,.91,.94),glow=.28)
         add('ring',(wx+.32,wy+.752,wz+.275),(.118,.073,.054),(.15,.37,.25),pitch=1.2)
-    # Orin dries ribbons here when the wind no longer reaches his temple.
+    # Ruben dries ribbons here when the wind no longer reaches his temple.
     wx,wz=crossing.WIND_POST;wy=height(wx,wz)
     pole(wx+1.54,wy+2.02,wz,.091,2.1);box(wx+1.54,wy+3.75,wz,(1.35,.059,.07),WOOD)
     for j in range(8):

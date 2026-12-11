@@ -63,7 +63,7 @@ def menu(ui,g):
     spaced(ui,'LANTERN HAVEN',73,147,12,GOLD,3)
     ui.text('De laatste',67,165,61,CREAM,True)
     ui.text('overtocht',67,231,61,CREAM,True)
-    ui.wrap('Zeven kerven in het hout. Waarom staat er ‘leeg’ in Sena’s veerboek?',73,314,333,17,MIST,1.26)
+    ui.wrap('Zeven kerven in het hout. Waarom staat er ‘leeg’ in Reijers veerboek?',73,314,333,17,MIST,1.26)
     current=story.stage(g.profile or {})
     label='Speel het hoofdstuk' if current=='sena' else ('Bezoek de kade' if current=='done' else 'Hervat het hoofdstuk')
     primary(ui,(72,376,308,46),label,'ferry_start')
@@ -106,7 +106,7 @@ def scene(ui,g,p):
         s.blit(shade(ui,(1280,174),True,0,232),(0,626))
         spaced(ui,'DE LAATSTE OVERTOCHT',59,37,13,GOLD,2)
         if g.elapsed-d['memory']>2.1:
-            ui.text('Taro',640,657,17,GOLD,True,center=True)
+            ui.text('Naoufal',640,657,17,GOLD,True,center=True)
             ui.text('Ik hoor je, Mira.',640,689,27,CREAM,True,center=True)
         ui.button('Verder   ·   '+g.settings['controls']['interact'].upper(),(1061,736,165,38),'dialogue_close')
         return
@@ -148,20 +148,20 @@ def scene(ui,g,p):
             for i,(key,label) in enumerate((('count','Tel de kerven'),('glass','Pak de knikker'))):
                 seen=key in clues
                 ui.button(('Gezien   ·   ' if seen else str(i+1)+'    ')+label,(x+i*255,727,243,47),'ferry_answer:'+key,not seen)
-            if len(clues)==3:primary(ui,(920,727,289,47),'Naar Orin   ·   '+g.settings['controls']['interact'].upper(),'dialogue_close')
+            if len(clues)==3:primary(ui,(920,727,289,47),'Naar Ruben   ·   '+g.settings['controls']['interact'].upper(),'dialogue_close')
         return
     if signal:
         index=p.get('ferry_beats',0)
         stext=('Twee keer laag, dan één keer hoog. Wacht op antwoord van de overkant.' if d.get('hint') else
                ('De rivier blijft stil. Begin opnieuw met de eerste slag.' if d.get('miss') and index==0 else
-                'Twee bellen boven het water. Welk sein gebruikten Mira en Taro voor ‘iedereen aan boord’?'))
+                'Twee bellen boven het water. Welk sein gebruikten Mira en Naoufal voor ‘iedereen aan boord’?'))
         ui.wrap(stext,x,610,880,20,CREAM,1.32)
         for i in range(3):
             cx=x+12+i*40
             pygame.draw.circle(s,BLUE if i<index else MIST,(cx,696),8,0 if i<index else 1)
         ui.button('1    Lage bel',(x,733,192,43),'ferry_answer:low')
         ui.button('2    Hoge bel',(x+203,733,192,43),'ferry_answer:high')
-        ui.button('Herinnering van Orin',(943,733,265,43),'ferry_hint')
+        ui.button('Herinnering van Ruben',(943,733,265,43),'ferry_hint')
         return
     ui.wrap(line,x,611,1168-x,22,CREAM,1.32)
     if tide:
@@ -206,7 +206,7 @@ def journal(ui,g,c):
     if current=='wreck':
         clues=c['crossing'].get('clues',[])
         if 'count' in clues:entries.append('Zeven kerven. De laatste is scheef.')
-        if 'glass' in clues:entries.append('Een glazen knikker aan Orins groene koord.')
+        if 'glass' in clues:entries.append('Een glazen knikker aan Rubens groene koord.')
     if idx>=6:
         entries.append('Mijn keuze was de naamlichtjes. Op de kade krijgt elke reiziger een eigen licht.' if story.ending(c)=='names'
                        else 'Mijn keuze was de nachtveer. De veerboot vaart weer tussen beide oevers.')
@@ -226,7 +226,7 @@ def hud_prompt(ui,g,p):
     node=tidesong.contact(p,g.snapshot['quest'])
     lamp=lanterns.prompt(p)
     if node:
-        text={'invite':'Vraag Sena naar Moonwake','report':'Vertel Sena over de moeder','lead':'Onderzoek de maanschelp',
+        text={'invite':'Vraag Reijer naar Moonwake','report':'Vertel Reijer over de moeder','lead':'Onderzoek de maanschelp',
               'sail':'Raak de maanschelp aan','answer':'Roep de maanwalvis','revisit':'Luister naar de rivier','rift':'Luister bij de witte steen'}[node]
     elif p.get('ferry_trip'):text='De nachtveer steekt over'
     elif lamp:text=lamp
@@ -235,7 +235,7 @@ def hud_prompt(ui,g,p):
         if not (story.nearby(p,story.LANDING,3.8) or ending=='watch' and story.nearby(p,story.FAR_BANK,3.8)):return
         text='Stap op de nachtveer' if ending=='watch' else 'Laat de naamlichtjes los'
     elif g.tracked_objective=='crossing' and story.nearby(p,story.point(current)):
-        text={'wreck':'Onderzoek de roeibank','signal':'Bespeel de veerbel','choice':'Praat met Sena','home':'Praat met Taro'}.get(current,'Praat met '+story.NAMES.get(current,'Sena'))
+        text={'wreck':'Onderzoek de roeibank','signal':'Bespeel de veerbel','choice':'Praat met Reijer','home':'Praat met Naoufal'}.get(current,'Praat met '+story.NAMES.get(current,'Reijer'))
     else:return
     if not p.get('ferry_trip'):text=g.settings['controls']['interact'].upper()+'     '+text
     r=pygame.Rect(0,0,ui.font(19).size(text)[0]+57,47);r.midbottom=(640,594)
@@ -270,7 +270,7 @@ def character(ui,g,c,creating=False):
     else:
         ui.text(str(c['inventory']['relic'])+' relics   ·   '+str(sum(c['skills'].values()))+' / 9 vaardigheden',78,335,19,MIST)
         if story.stage(c)=='done':
-            item='Taro’s veerpenning' if story.ending(c)=='watch' else 'Mira’s blauwe knikker'
+            item='Naoufals veerpenning' if story.ending(c)=='watch' else 'Mira’s blauwe knikker'
             ui.text(item,78,366,17,GOLD,True)
         ui.button('Kapsel   ·   '+HAIRCUTS[hair]+'   ›',(78,405,345,46),'haircut')
         ui.button('Verander de kleur van je gewaad',(78,465,345,46),'trim',not g.client)

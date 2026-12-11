@@ -80,7 +80,7 @@ def play(captures=None,legacy=False):
                     record=g.current()['character']['moonwake_best']
                     finish('invite');walk(tidesong.SHELL);interact();reunion()
                     assert progression.load_profile()['moonwake_best']==record
-                    print('Verified existing save, direct homecoming, in-world return to Sena, original score',record,flush=True)
+                    print('Verified existing save, direct homecoming, in-world return to Reijer, original score',record,flush=True)
                     return
                 assert g.state=='create'
                 g.name_input='Wayfarer'
@@ -146,7 +146,9 @@ def play(captures=None,legacy=False):
                 frame('moonwake-companion')
                 g.draw_frame(0.)
                 culled=np.frombuffer(g.renderer.ctx.screen.read(components=3),dtype='u1')
-                with patch.object(g.renderer,'draw_static',side_effect=lambda _:g.renderer.static_vao.render()):
+                def draw_unculled(layer, *_):
+                    layer['vao'].render()
+                with patch.object(g.renderer,'draw_layer',side_effect=draw_unculled):
                     g.draw_frame(0.)
                     full=np.frombuffer(g.renderer.ctx.screen.read(components=3),dtype='u1')
                 diff=np.abs(culled.astype('i2')-full)

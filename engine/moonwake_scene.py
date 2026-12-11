@@ -183,7 +183,7 @@ class MoonwakeScene:
         tilt[0,:2]=(math.cos(roll),-math.sin(roll))
         tilt[1,:2]=(math.sin(roll), math.cos(roll))
         self.camera.vp=perspective(math.radians(fov),self.base.w/self.base.h,.20,1400.)@tilt@look_at(eye,look)
-        self.focal=self.base.h/(2*math.tan(math.radians(fov/2)))
+        self.focal=self.base.rh/(2*math.tan(math.radians(fov/2)))
 
     def animal_pose(self, flight, t):
         hero=np.array((13.+math.sin(t*.18)*1.6,24.+1.45*math.sin(t*.52),-33.+2.*math.cos(t*.29)))
@@ -393,7 +393,7 @@ class MoonwakeScene:
         vp=cam.vp.T.astype('f4').tobytes()
         freedom=flight.freed/3 if flight else .6
         depth=flight.distance if flight else 0.
-        ctx.viewport=(0,0,base.w,base.h)
+        ctx.viewport=(0,0,base.rw,base.rh)
         ctx.enable(moderngl.DEPTH_TEST)
         ctx.disable(moderngl.BLEND)
         for tex,unit in self.object_maps:tex.use(unit)
@@ -426,7 +426,7 @@ class MoonwakeScene:
             self.objects['eye'].value=tuple(cam.eye*(1.,-1.,1.))
             for vao,count in draws:vao.render(instances=count)
         base.scene.use()
-        ctx.viewport=(0,0,base.w,base.h)
+        ctx.viewport=(0,0,base.rw,base.rh)
         ctx.clear(0.,0.,0.,depth=1.)
         ctx.depth_func='<='
         self.plate.use(0)
@@ -465,7 +465,7 @@ class MoonwakeScene:
         ctx.screen.use()
         ctx.viewport=(0,0,base.w,base.h)
         self.post['scene']=0
-        self.post['pixel']=(1./base.w,1./base.h)
+        self.post['pixel']=(1./base.rw,1./base.rh)
         self.post['surge']=min(1.,max(0.,(flight.speed-18.)/17.)) if flight else 0.
         base.hdr.use(0)
         self.post_vao.render(moderngl.TRIANGLE_STRIP)

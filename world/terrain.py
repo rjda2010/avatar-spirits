@@ -70,7 +70,7 @@ LANDMARKS = [
  {'id':'cave','name':'Cave of Remembered Names','x':-139.,'z':4.,'kind':'cave','nation':'earth'},
 ]
 ATLAS_LANDMARKS = (*LANDMARKS, ARCHIVE)
-NPCS=[{'id':'sena','name':'Keeper Sena','x':-4.,'z':8.,'element':'water'}, {'id':'taro','name':'Taro · Wayfarer','x':6.,'z':15.,'element':'earth'}, {'id':'orin','name':'Orin · Archivist','x':87.,'z':-108.,'element':'air'}]
+NPCS=[{'id':'sena','name':'Keeper Reijer','x':-4.,'z':8.,'element':'water'}, {'id':'taro','name':'Naoufal · Wayfarer','x':6.,'z':15.,'element':'earth'}, {'id':'orin','name':'Ruben · Archivist','x':87.,'z':-108.,'element':'air'}]
 LORE=[('The First Promise','The temples were never locks. They were listening places. The spirits crossed when people stopped hearing them.'), ('A Name in the Snow','A spirit without a remembered name becomes a hunger. Speak to the small ones before you raise your fists.'), ('Ashes of the Accord','Keeper Nahl tried to silence grief itself. His vessel broke, and every unspoken sorrow escaped.'), ('The Hollow Keeper','Nahl waits between worlds, carrying a thousand voices. Return the three echoes. Then give him his own name.')]
 
 def props():
@@ -90,18 +90,88 @@ def ferry_channel(x,z):
 
 PROPS=[prop for prop in props() if archive_distance(prop[1],prop[2])>34 and not ferry_channel(prop[1],prop[2])]
 
-def blocked(x,z,r=.45,*,altitude=None):
+# Boulders are solid domes you can stand on, not invisible pillars.
+# The profile follows the rendered crag mesh: (distance from centre / footprint, height / scale).
+ROCK_FOOTPRINT=1.22
+ROCK_PROFILE=((0.,1.28),(.40,1.25),(.58,1.0),(.74,.74),(.90,.36),(1.,0.))
+# Highest ledge a walking character climbs without jumping.
+STEP_HEIGHT=.55
+# Boulders whose peak is at most this far above the feet can be walked over.
+CLIMB_HEIGHT=1.2
+_CELL=6.
+_GRID={}
+for _prop in PROPS:
+    _reach=(ROCK_FOOTPRINT if _prop[0]=='rock' else .55)*_prop[3]+1.2
+    for _cx in range(int((_prop[1]-_reach)//_CELL),int((_prop[1]+_reach)//_CELL)+1):
+        for _cz in range(int((_prop[2]-_reach)//_CELL),int((_prop[2]+_reach)//_CELL)+1):
+            _GRID.setdefault((_cx,_cz),[]).append(_prop)
+_ROCK_BASE={(p[1],p[2]):height(p[1],p[2]) for p in PROPS if p[0]=='rock'}
+
+
+def nearby_props(x,z):
+    return _GRID.get((int(x//_CELL),int(z//_CELL)),())
+
+
+def _rock_profile(u):
+    for (u0,h0),(u1,h1) in zip(ROCK_PROFILE,ROCK_PROFILE[1:]):
+        if u<=u1:
+            return h0+(h1-h0)*(u-u0)/(u1-u0)
+    return 0.
+
+
+def rock_surface(x,z):
+    """World height of the highest boulder surface at (x,z), or -inf off the rocks."""
+    top=-math.inf
+    for kind,px,pz,s,_ in nearby_props(x,z):
+        if kind!='rock':continue
+        reach=ROCK_FOOTPRINT*s
+        d2=(x-px)**2+(z-pz)**2
+        if d2>=reach*reach:continue
+        top=max(top,_ROCK_BASE[(px,pz)]+_rock_profile(math.sqrt(d2)/reach)*s)
+    return top
+
+
+def floor_height(x,z):
+    """Where feet rest: the terrain, or the top of a boulder."""
+    return max(height(x,z),rock_surface(x,z))
+
+
+def blocked(x,z,r=.45,*,altitude=None,feet=None):
     # Consistent server-side collision for trunks, boulders, and village buildings.
+    # altitude: something airborne (glider, projectile) passes over obstacles below it.
+    # feet: a walking character steps up low boulders and is stopped by tall ones.
     if archive_distance(x,z)<31:
         for cx,cz,radius,tall in ARCHIVE_COLUMNS:
             if (x-cx)**2+(z-cz)**2 < (radius+r)**2:
                 if altitude is None or altitude<height(cx,cz)+tall+.75:
                     return True
-    for kind,px,pz,s,yaw in PROPS:
-        rr=(.55 if kind=='tree' else 1.25)*s+r
+    for kind,px,pz,s,yaw in nearby_props(x,z):
+        if kind=='rock':
+            if altitude is not None or feet is not None:
+                continue  # Handled against the real boulder surface below.
+            rr=1.05*s+r
+        else:
+            rr=.55*s+r
         if abs(x-px)<rr and abs(z-pz)<rr and (x-px)**2+(z-pz)**2<rr*rr:
-            if altitude is None or altitude<height(px,pz)+(7.9 if kind=='tree' else 2.)*s:
+            if altitude is None or altitude<height(px,pz)+7.9*s:
                 return True
+    if altitude is not None:
+        if altitude<rock_surface(x,z):
+            return True
+    elif feet is not None:
+        edge=r*.6
+        for kind,px,pz,s,_ in nearby_props(x,z):
+            if kind!='rock':continue
+            reach=ROCK_FOOTPRINT*s
+            base=_ROCK_BASE[(px,pz)]
+            # Low stones are stepped over; a boulder taller than the hips needs a jump.
+            allowance=STEP_HEIGHT if base+ROCK_PROFILE[0][1]*s<=feet+CLIMB_HEIGHT else .18
+            # The body edge may brush a slope, but must not sink into a rock face.
+            for ox,oz,extra in ((0.,0.,0.),(edge,0.,.45),(-edge,0.,.45),(0.,edge,.45),(0.,-edge,.45)):
+                d2=(x+ox-px)**2+(z+oz-pz)**2
+                if d2>=reach*reach:continue
+                if base+_rock_profile(math.sqrt(d2)/reach)*s>feet+allowance+extra:
+                    return True
     for hx,hz in [(-12,15),(12,23),(-13,29)]:
         if abs(x-hx)<3+r and abs(z-hz)<2.7+r:
             if altitude is None or altitude<height(hx,hz)+5.1:

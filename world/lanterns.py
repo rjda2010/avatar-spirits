@@ -24,18 +24,18 @@ CLUES = (
 
 AFTER_DARK = {
     'haven': 'Onder de drie tekens hangt een briefje. “Mira droeg de lucifers. Ik mocht de olie dragen. '
-             'Pas jaren later begreep ik waarom ze een leeg flesje aan een kind van acht gaf. Dank je dat je onze weg weer hebt aangestoken. — Taro”',
+             'Pas jaren later begreep ik waarom ze een leeg flesje aan een kind van acht gaf. Dank je dat je onze weg weer hebt aangestoken. — Naoufal”',
     'reed': 'In het riet hangt een stukje lont te drogen. Aan het touwtje zit een etiket in een kinderhandschrift. '
             '“Voor morgen. Vandaag mocht ik hem zelf aansteken.”',
     'eave': 'Iemand heeft een haakje onder de dakrand geschroefd. Er hangt een droge jas aan. '
             'Op de zak staat met krijt één woord. “Leenjas.”',
     'wing': 'Op de achterkant staan kleine streepjes naast een lange kerf. Iemand probeerde steeds hoger te reiken. '
-            'Bij het bovenste streepje schreef Mira: “Vandaag kon Taro zelf bij de lont.”',
+            'Bij het bovenste streepje schreef Mira: “Vandaag kon Naoufal zelf bij de lont.”',
 }
 RIVER_NOTES = {
     'names': 'Onder de lamp ligt een restje gevouwen papier. “Mijn eerste bootje sloeg om. Op het tweede schreef ik Mira. '
              'Bij dit licht kon ik haar naam nog lezen toen het bootje de bocht om ging.”',
-    'watch': 'Onder het rietlicht staat een blikje lampolie. Op het deksel heeft Taro geschreven: '
+    'watch': 'Onder het rietlicht staat een blikje lampolie. Op het deksel heeft Naoufal geschreven: '
              '“Voor de volgende roeier. Als je dit licht vanaf het water ziet, ben je bijna thuis.”',
 }
 INSCRIPTIONS = (
@@ -48,7 +48,7 @@ INSCRIPTIONS = (
     'Onder de dakpan ligt een veer. “Toen ik tussen de huizen stond, riep mijn zus vanaf het zweefplatform. '
     'Bij het licht met de vleugel durfde ik eindelijk terug te roepen.”',
     'Het derde licht springt aan. Onder het glas staat in twee handschriften: '
-    '“Voor wie na ons thuiskomt.” In de voet van de paal vind je drie relikwieën. Orin kan je er een vaardigheidspunt voor geven.',
+    '“Voor wie na ons thuiskomt.” In de voet van de paal vind je drie relikwieën. Ruben kan je er een vaardigheidspunt voor geven.',
 )
 
 

@@ -188,7 +188,7 @@ def journal(ui,g,c,quest):
     ui.text('Het getijdenlied',73,100,58,PAPER,True)
     ui.line(78,191,1120)
     stage=tidesong.stage(c)
-    places=(('meet','Sena’s tafel'),('sail','De drie torens'),('answer','De maanschelp'),('report','Terug bij Sena'),('done','Het getijdenlied'))
+    places=(('meet','Reijers tafel'),('sail','De drie torens'),('answer','De maanschelp'),('report','Terug bij Reijer'),('done','Het getijdenlied'))
     index=next(i for i,(key,_) in enumerate(places) if key==stage)
     for i,(_,label) in enumerate(places):
         y=248+i*64
