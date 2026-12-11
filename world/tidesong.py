@@ -1,4 +1,4 @@
-"""Moonwake's place in the campaign, from Sena's table to Nahl's listening stone."""
+"""Moonwake's place in the campaign, from Reijer's table to Nahl's listening stone."""
 from math import hypot
 from world import crossing
 from world.moonwake import MOONCALF
@@ -10,9 +10,9 @@ INVITED='moonwake_sena'
 ANSWERED='moonwake_haven'
 SONG='moonwake_lied'
 TOWERS=(
-    ('De zoutlantaarn','Sena','Die eerste lamp draaide vroeger met de schepen mee. Nu wijst ze alleen naar de moeder.'),
-    ('Het verdronken koor','Orin','Hoor je die hoge noot onder de hare? Er roept nog iemand.'),
-    ('De sterrenkroon','Sena','Daar is haar jong. Laat de laatste toren los. Geef ze de tijd om elkaar te vinden.'),
+    ('De zoutlantaarn','Reijer','Die eerste lamp draaide vroeger met de schepen mee. Nu wijst ze alleen naar de moeder.'),
+    ('Het verdronken koor','Ruben','Hoor je die hoge noot onder de hare? Er roept nog iemand.'),
+    ('De sterrenkroon','Reijer','Daar is haar jong. Laat de laatste toren los. Geef ze de tijd om elkaar te vinden.'),
 )
 
 
@@ -55,10 +55,10 @@ def destination(c,quest):
 
 def instruction(c,quest):
     if stone_ready(c,quest):return 'Breng het getijdenlied naar de luistersteen vóór de noordelijke kloof.'
-    return {'meet':'Vraag Sena in Haven naar de stem in de rivier.',
+    return {'meet':'Vraag Reijer in Haven naar de stem in de rivier.',
             'sail':'Volg de oever naar de maanschelp en vlieg de herinnering in.',
             'answer':'Laat het jong bij de maanschelp zijn moeder roepen.',
-            'report':'Vertel Sena wie er vanaf de overkant antwoordde.',
+            'report':'Vertel Reijer wie er vanaf de overkant antwoordde.',
             'done':'Het getijdenlied leeft in Haven. Bij de maanschelp kun je het opnieuw horen.'}[stage(c)]
 
 
@@ -83,8 +83,8 @@ def pages(node,c,quest):
     freed=MOONCALF in c['lore']
     if node=='invite':
         shore=crossing.ending(c)
-        start={'names':'Gisteravond dreef een van Taro’s naamlichtjes tegen de stroom in. Ik ben er een eindje naast blijven lopen.',
-               'watch':'Taro hoorde tijdens zijn nachtdienst iets onder de kiel. Hij zette de riemen stil. Het zong door.'}.get(shore,
+        start={'names':'Gisteravond dreef een van Naoufals naamlichtjes tegen de stroom in. Ik ben er een eindje naast blijven lopen.',
+               'watch':'Naoufal hoorde tijdens zijn nachtdienst iets onder de kiel. Hij zette de riemen stil. Het zong door.'}.get(shore,
                'Leg je vingers eens op mijn kopje. Voel je hoe het trilt? Vroeger klonk dat geluid als de mist zo dik was dat je de veerbel niet meer zag.')
         if freed:
             return (start,'Kijk naar het kleintje bij je schouder. Jij hebt zijn moeder al bevrijd. Maar toen jij uit de herinnering stapte, bleef haar laatste noot aan de andere kant hangen.',
@@ -98,7 +98,7 @@ def pages(node,c,quest):
              if quest['finished'] else 'Nahl kent dit lied. Hij floot het terwijl hij de lantarens aanstak. Herstel de drie heiligdommen. Zing het daarna bij de witte luistersteen, vlak voor zijn kloof.')
         return ('Het glas stond hier nog te trillen toen je de hoek om kwam. Eerst die diepe toon. Toen een hoge die er dwars doorheen piepte. Dat was het jong, hè?',end)
     return {
-        'lead':('In het parelmoer trilt een lage toon. Op de koperen voet staat: “Voor wie in de mist op antwoord wacht.” Sena’s merkteken staat eronder.',),
+        'lead':('In het parelmoer trilt een lage toon. Op de koperen voet staat: “Voor wie in de mist op antwoord wacht.” Het merkteken van Reijers vader staat eronder.',),
         'sail':('Als je je hand tegen de schelp houdt, verdwijnt het geluid van de kade. In de verte branden drie stormlichten. Tussen de golven beweegt een rug zo groot als een eiland.',),
         'answer':('Het jong cirkelt rond de schelp en stoot een kort, hoog geluid uit. Er valt een stilte. Leg je hand op het parelmoer en geef de roep door aan de rivier.',),
         'revisit':('In de schelp hoor je twee stemmen. Aan de buitenkant voel je de lage trilling van de moeder. Dichter bij de opening trilt de stem van het jong.',),

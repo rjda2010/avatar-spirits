@@ -1,6 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0" || exit /b 1
+if exist "engine\game.py" if exist "world\simulation.py" goto unpacked
+echo Niet alle bestanden zijn uitgepakt. Windows slaat bestanden over als het pad te lang is.
+echo Pak de ZIP opnieuw uit in een korte map, bijvoorbeeld C:\Users\%USERNAME%\Games
+pause
+exit /b 1
+
+:unpacked
 if exist ".venv\Scripts\python.exe" goto dependencies
 py -3.13 -m venv .venv && goto dependencies
 py -3.12 -m venv .venv && goto dependencies

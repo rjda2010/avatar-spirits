@@ -37,7 +37,7 @@ def objectives(snapshot, character):
     if quest['finished']:
         story = archive_objective(snapshot,character)
     elif not quest['started']:
-        story = Objective('Keeper Sena', 'Speak with Sena in Lantern Haven.', witnesses['sena'])
+        story = Objective('Keeper Reijer', 'Speak with Reijer in Lantern Haven.', witnesses['sena'])
     else:
         enemies = {enemy['id']: enemy for enemy in snapshot['enemies']}
         for shrine in SHRINES:
@@ -71,17 +71,17 @@ def objectives(snapshot, character):
         for course in COURSES.values():
             available['sky:'+course.key]=Objective(course.title,'Follow the compass to the launch platform.',course.launch)
     else:
-        available['sky:orin']=Objective('Silkwing Glider','Speak with Orin about his wing.',witnesses['orin'])
+        available['sky:orin']=Objective('Silkwing Glider','Speak with Ruben about his wing.',witnesses['orin'])
 
     essence = character['inventory']['essence']
     if character['side_done']:
         return available
     if not character['side_active']:
-        taro = Objective('A Small Kindness', 'Ask Taro about the lost voices.', witnesses['taro'])
+        taro = Objective('A Small Kindness', 'Ask Naoufal about the lost voices.', witnesses['taro'])
     elif essence < 5:
         taro = Objective('A Small Kindness', f'Gather spirit essence by freeing spirits ({essence}/5).')
     else:
-        taro = Objective('A Small Kindness', 'Return five spirit essences to Taro.', witnesses['taro'])
+        taro = Objective('A Small Kindness', 'Return five spirit essences to Naoufal.', witnesses['taro'])
     available['taro'] = taro
     return available
 
@@ -90,7 +90,7 @@ def archive_objective(snapshot, character):
     archive = snapshot.get('archive', {})
     if not archive.get('started'):
         sena=next(npc for npc in crossing.cast(character) if npc['id']=='sena')
-        return Objective(ARCHIVE['name'],'Speak with Keeper Sena about the bells.',destination(sena))
+        return Objective(ARCHIVE['name'],'Speak with Keeper Reijer about the bells.',destination(sena))
     if archive.get('completed'):
         if can_wear_mantle(character):
             return Objective(ARCHIVE['name'],'The lost names have been restored.')

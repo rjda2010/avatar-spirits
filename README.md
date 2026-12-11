@@ -16,43 +16,43 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Settings offers High and Performance foliage/bloom settings. Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
+Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Settings offers four graphics quality presets (Hoog, Gemiddeld, Laag, Minimaal); click the button to cycle. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
 
 ## De laatste overtocht
 
-Choose **Speel het hoofdstuk** to join Sena at the ferry ledger in Lantern Haven. The playable chapter follows Sena, Taro and Orin through the village and its waterfront. Its Dutch dialogue responds to events in the main campaign. Follow the compass and press **E** to investigate or speak. Turn the rower's bench over and inspect both clues in either order. At the wreck, the ferry bells and the final decision, click an option or press **1** or **2**. **Esc** leaves a conversation so you can return to it. Open **J → De laatste overtocht** for the clues your character has actually discovered.
+Choose **Speel het hoofdstuk** to join Reijer at the ferry ledger in Lantern Haven. The playable chapter follows Reijer, Naoufal and Ruben through the village and its waterfront. Its Dutch dialogue responds to events in the main campaign. Follow the compass and press **E** to investigate or speak. Turn the rower's bench over and inspect both clues in either order. At the wreck, the ferry bells and the final decision, click an option or press **1** or **2**. **Esc** leaves a conversation so you can return to it. Open **J → De laatste overtocht** for the clues your character has actually discovered.
 
 Your choice changes the quay for that character. The chapter saves after each scene and is available on new and existing profiles. **Character → Kapsel** changes the hairstyle on the live model. All four hairstyles are also available during creation.
 
 ## Moonwake
 
-Choose **Moonwake · Het getijdenlied** on the title screen to join Sena in Lantern Haven. In the campaign, speak to Sena or track **J → Moonwake**. Restoring Mirrorwater also draws attention to a voice in the river. Follow Sena’s directions to the mother-of-pearl shell on the eastern bank and press **E** to enter the spirit sea. The chapter is open from level one. Characters who already rescued the mooncalf can go directly from Sena to the reunion at the shell.
+Choose **Moonwake · Het getijdenlied** on the title screen to join Reijer in Lantern Haven. In the campaign, speak to Reijer or track **J → Moonwake**. Restoring Mirrorwater also draws attention to a voice in the river. Follow Reijers directions to the mother-of-pearl shell on the eastern bank and press **E** to enter the spirit sea. The chapter is open from level one. Characters who already rescued the mooncalf can go directly from Reijer to the reunion at the shell.
 
-Steer with **A / D** and climb or dive with **W / S**. Use the arrow keys or right-drag to look around your glider. The view eases back toward the towers when you release it. Hold **Space** to surge through a violet squall. Pearls refill your wing energy. Approach each lantern, match its height, and answer with **E** or the left mouse button when **ROEP** appears. Bring the rescued calf back to the shell and report to Sena. With all three shrines restored, the song opens another way to reach Nahl at the northern rift. If Nahl is already free, Sena has a different closing conversation. Revisit the shell to hear the whales or replay the flight for a better score.
+Steer with **A / D** and climb or dive with **W / S**. Use the arrow keys or right-drag to look around your glider. The view eases back toward the towers when you release it. Hold **Space** to surge through a violet squall. Pearls refill your wing energy. Approach each lantern, match its height, and answer with **E** or the left mouse button when **ROEP** appears. Bring the rescued calf back to the shell and report to Reijer. With all three shrines restored, the song opens another way to reach Nahl at the northern rift. If Nahl is already free, Reijer has a different closing conversation. Revisit the shell to hear the whales or replay the flight for a better score.
 
 The far sky is a matte painting. The leviathan, its family, the pilot, islands, tethers, sea and reflections render live. Three synchronised music parts bring in plucked strings and percussion as you free the spirit. In Performance mode the sea uses sky reflections. The crossing uses your remapped movement, jump and interact keys.
 
 ## Start your journey
 
 1. Begin Journey, type a name, and choose **one permanent element**. There are four local character slots. Press **C** in-game, or open Character → Switch character, to create/select another bender. Each has its own permanent element, XP, skills, inventory, and discoveries. The world and story stay shared. Switching is available away from enemies and preserves health percentage, energy, and cooldowns. Your existing character is migrated automatically without losing progress. Outfit shade can be changed on the Character screen.
-2. Speak to **Keeper Sena** near the reflecting pool. Talk to **Taro** for the side quest.
+2. Speak to **Keeper Reijer** near the reflecting pool. Talk to **Naoufal** for the side quest.
 3. Follow the paths into the four regions. Collect tablets, chests, moonleaf, and relics. Discovered locations unlock map travel.
 4. Free the guardians at **Whispering Grove**, **Mirrorwater Sanctuary**, and **Cinder Gate**. Interact with each shrine after its guardian falls.
 5. After restoring all three echoes, find **Nahl** in the far northern rift and free him from the corruption. Exploration can continue afterward.
 
-The gold diamond marks your current objective on the compass and both maps. The tracker follows the story automatically. Open **J** to track a different shrine or Taro's request, or to return to the main story. Once you free a guardian, its marker moves to the shrine you need to restore. Open **M** and click **Mark** beside a location to set your own waypoint, including after the story ends.
+The gold diamond marks your current objective on the compass and both maps. The tracker follows the story automatically. Open **J** to track a different shrine or Naoufal's request, or to return to the main story. Once you free a guardian, its marker moves to the shrine you need to restore. Open **M** and click **Mark** beside a location to set your own waypoint, including after the story ends.
 
-The western cave hides lore and treasure; Orin at the Air Temple exchanges **three relics for a skill point**. Ordinary spirits return after 90 seconds when no player is close. Restored guardians and the ending remain completed in that world.
+The western cave hides lore and treasure; Ruben at the Air Temple exchanges **three relics for a skill point**. Ordinary spirits return after 90 seconds when no player is close. Restored guardians and the ending remain completed in that world.
 
 ## The Drowned Archive
 
-After freeing Nahl, return to **Keeper Sena** in Lantern Haven. Her new dialogue opens the route to **The Drowned Archive** in the **M** atlas. Follow the tracker, wake the Reed, Silt and Tide bells with **E**, then face the Bellkeeper. The fight has three phases with circles, sweeping lanes and a ring with a safe center. The boss bar names each attack while the danger area fills.
+After freeing Nahl, return to **Keeper Reijer** in Lantern Haven. His new dialogue opens the route to **The Drowned Archive** in the **M** atlas. Follow the tracker, wake the Reed, Silt and Tide bells with **E**, then face the Bellkeeper. The fight has three phases with circles, sweeping lanes and a ring with a safe center. The boss bar names each attack while the danger area fills.
 
 The bells and completed chapter are saved with the world. If the whole party leaves or falls, the encounter resets and defeated players return to the entrance. Read the records at the western lectern after winning. Each character can claim the reward once and equip the **Archive Mantle** under **Escape → Character**.
 
 ## Sky Trails
 
-Speak to **Orin** at the **Temple of the Last Wind** to unlock the **Silkwing Glider** for that character. After the main story, the Sky Trails page offers a direct spirit path to Orin. Press **Space** while airborne to deploy or fold the wing. Steer with the movement keys and hold **F** to dive. Blue updrafts give you lift.
+Speak to **Ruben** at the **Temple of the Last Wind** to unlock the **Silkwing Glider** for that character. After the main story, the Sky Trails page offers a direct spirit path to Ruben. Press **Space** while airborne to deploy or fold the wing. Steer with the movement keys and hold **F** to dive. Blue updrafts give you lift.
 
 Open **M → Sky Trails** to mark a launch pad, travel to it or check your personal records. Press **E** at the pad to start Haven Sweep, Temple Traverse or Marsh Lanterns. Fly through the lit gates in order. Press **E** again to end the run early. Your best time and medal are saved per character, and the first clear of each route earns a relic.
 

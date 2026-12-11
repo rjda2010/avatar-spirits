@@ -7,7 +7,7 @@ from world.archive import KEEPER_ID, can_wear_mantle
 from world.flight import COURSES, GATE_RADIUS, UPDRAFTS
 from world.terrain import height,biome,PROPS,LANDMARKS,ATLAS_LANDMARKS,ARCHIVE,ARCHIVE_BELLS,ARCHIVE_CACHE,ARCHIVE_LEVEL,archive_distance,ferry_channel
 from effects.sprites import SpriteRenderer
-from player.animation import BendingAnimator
+from player.animation import BendingAnimator, DURATIONS, RELEASE
 from engine.camera import look_at
 from engine.character_models import garments, silkwing_mesh
 from engine.cast_models import COLOURS, details, portrait_meshes
@@ -18,6 +18,7 @@ from world import crossing, tidesong
 from engine.geometry import cube,cone,sphere,ring,transformed,triangle
 from engine.moonkin import leviathan
 from engine.scenery import tide_arch, shore_pine
+from engine import element_fx
 from world.moonwake import MOONCALF
 from engine.scenery import archive_stones, crag_mesh, flat_annulus, grass_mesh, leaf_texture, terrain_mesh, tiled_roof, trail_distance, tree_mesh, water_court
 
@@ -25,7 +26,34 @@ from engine.shaders import VERT, FRAG, QUADVERT, SKY, UIFRAG, POST, VOLUME
 
 SUN_DIRECTION = np.array([.715, .324, .620], dtype='f4')
 SUN_DIRECTION /= np.linalg.norm(SUN_DIRECTION)
-SHADOW_SIZES = {'high': 2560, 'low': 1024}
+# Graphics presets, from best looking to lightest. 'scale' is the 3D render
+# resolution (the interface always stays sharp); shadow 0 disables shadow maps.
+QUALITY_ORDER = ('high', 'medium', 'low', 'minimal')
+QUALITY_PRESETS = {
+    'high':    {'label': 'Hoog', 'scale': 1.0, 'shadow': 2560, 'shadow_radius': 48, 'grass': 53, 'grass_step': 1,
+                'reflections': True, 'fog': .85, 'bloom': 1., 'indirect': .8, 'simple_post': False,
+                'effects': 1., 'draw_distance': None},
+    'medium':  {'label': 'Middel', 'scale': .85, 'shadow': 1536, 'shadow_radius': 44, 'grass': 38, 'grass_step': 2,
+                'reflections': False, 'fog': .5, 'bloom': .7, 'indirect': .5, 'simple_post': False,
+                'effects': .8, 'draw_distance': None},
+    'low':     {'label': 'Laag', 'scale': .7, 'shadow': 1024, 'shadow_radius': 40, 'grass': 24, 'grass_step': 3,
+                'reflections': False, 'fog': 0., 'bloom': .35, 'indirect': 0., 'simple_post': True,
+                'effects': .6, 'draw_distance': 330},
+    'minimal': {'label': 'Zeer laag', 'scale': .5, 'shadow': 0, 'shadow_radius': 40, 'grass': 0, 'grass_step': 4,
+                'reflections': False, 'fog': 0., 'bloom': 0., 'indirect': 0., 'simple_post': True,
+                'effects': .4, 'draw_distance': 230},
+}
+QUALITY_DESCRIPTIONS = {
+    'high': 'Alles aan: waterreflecties, zware schaduwen, dichte grasvelden, mist en sterke bloom.',
+    'medium': 'Iets lagere resolutie en schaduwen, minder gras. Goede balans voor de meeste laptops.',
+    'low': 'Lagere 3D-resolutie, simpele nabewerking, weinig gras. Voor oudere of zwakke pc\'s.',
+    'minimal': 'Halve resolutie, geen schaduwen, geen gras of mist. Voor heel zwakke pc\'s en onboard graphics.',
+}
+
+
+def quality_key(value):
+    """Map saved values, including the old 'High/Performance' choice, to a preset."""
+    return value if value in QUALITY_PRESETS else 'high'
 ROBES = {
     'fire': ((.43,.19,.14),(.69,.42,.22)),
     'water': ((.16,.26,.36),(.47,.58,.61)),
@@ -48,7 +76,10 @@ def standing_height(x,z,y):
 class Renderer:
     def __init__(self,w,h,quality='high'):
         self.ctx=moderngl.create_context(require=330);self.ctx.enable(moderngl.DEPTH_TEST)
-        self.w=w;self.h=h;self.quality=quality;self.count=0;self.sky_region=(1.,1.,0.,0.)
+        self.w=w;self.h=h;self.count=0;self.sky_region=(1.,1.,0.,0.)
+        self.quality=quality_key(quality);self.preset=QUALITY_PRESETS[self.quality]
+        self.rw=max(320,int(w*self.preset['scale']));self.rh=max(200,int(h*self.preset['scale']))
+        self.extra_instances={}
         self.prog=self.ctx.program(vertex_shader=VERT,fragment_shader=FRAG);self.sprites=SpriteRenderer(self.ctx)
         self.meshes={'cube':cube(),'grass':grass_mesh(),'cone':cone(),'cylinder':cone(sides=14,top=1),'sphere':sphere(24,14),'ring':ring(),'water_pool':cone(sides=48,top=1)}
         self.meshes.update(garments())
@@ -62,6 +93,10 @@ class Renderer:
         self.meshes.update(leviathan=leviathan(),basalt=cone(6,.985),sea_crag=crag_mesh(924),
                            tide_arch=tide_arch(),shore_pine=shore_pine())
         self.meshes.update(archive_water=water_court(),warning_disc=flat_annulus(0.),warning_ring=flat_annulus(6./14.))
+        # Element art: a thrown boulder, rock spikes and ice shards use the stone shading (surface 4).
+        boulder=crag_mesh(173);boulder[:,1]-=.1;boulder[:,9]=4.
+        spike=cone(7);spike[:,9]=4.
+        self.meshes.update(boulder=boulder,rock_spike=spike,shard=cone(5))
         with np.load(ROOT/'assets'/'models'/'bender_head.npz') as model:
             self.meshes.update(portrait_meshes(model['head'],model['hair']))
         river=[]
@@ -83,18 +118,11 @@ class Renderer:
         quad=self.ctx.buffer(np.array([-1,-1,1,-1,-1,1,1,1],dtype='f4').tobytes())
         self.sky=self.ctx.program(vertex_shader=QUADVERT,fragment_shader=SKY);self.skyvao=self.ctx.vertex_array(self.sky,[(quad,'2f','pos')])
         self.uip=self.ctx.program(vertex_shader=QUADVERT,fragment_shader=UIFRAG);self.uivao=self.ctx.vertex_array(self.uip,[(quad,'2f','pos')]);self.texture=self.ctx.texture((w,h),4);self.texture.filter=(moderngl.LINEAR,moderngl.LINEAR)
-        self.hdr=self.ctx.texture((w,h),4,dtype='f2');self.hdr.filter=(moderngl.LINEAR,moderngl.LINEAR);self.hdr.repeat_x=False;self.hdr.repeat_y=False
-        self.depth=self.ctx.depth_renderbuffer((w,h));self.scene=self.ctx.framebuffer([self.hdr],self.depth)
-        self.reflection_color=self.ctx.texture((w,h),4,dtype='f2');self.reflection_color.filter=(moderngl.LINEAR,moderngl.LINEAR)
-        self.reflection_depth=self.ctx.depth_texture((w,h));self.reflection_depth.compare_func='';self.reflection_depth.repeat_x=False;self.reflection_depth.repeat_y=False
-        self.reflection_fbo=self.ctx.framebuffer([self.reflection_color],self.reflection_depth)
-        self.reflection_color.use(6);self.reflection_depth.use(7);self.prog['reflected_scene']=6;self.prog['opaque_depth']=7;self.prog['reflections']=False
         self.post=self.ctx.program(vertex_shader=QUADVERT,fragment_shader=POST);self.postvao=self.ctx.vertex_array(self.post,[(quad,'2f','pos')])
-        self.volumetric=self.ctx.texture((w//4,h//4),4,dtype='f2');self.volumetric.filter=(moderngl.LINEAR,moderngl.LINEAR)
-        self.volumetric_fbo=self.ctx.framebuffer([self.volumetric]);self.volumetric_program=self.ctx.program(vertex_shader=QUADVERT,fragment_shader=VOLUME);self.volumetric_vao=self.ctx.vertex_array(self.volumetric_program,[(quad,'2f','pos')])
-        shadow_size=SHADOW_SIZES.get(quality,1024)
-        self.shadow=self.ctx.depth_texture((shadow_size,shadow_size));self.shadow.compare_func='';self.shadow.repeat_x=False;self.shadow.repeat_y=False
-        self.shadowfbo=self.ctx.framebuffer(depth_attachment=self.shadow)
+        self.volumetric_program=self.ctx.program(vertex_shader=QUADVERT,fragment_shader=VOLUME);self.volumetric_vao=self.ctx.vertex_array(self.volumetric_program,[(quad,'2f','pos')])
+        self.prog['reflected_scene']=6;self.prog['opaque_depth']=7;self.prog['reflections']=False
+        self.hdr=None;self.shadow=None
+        self.build_targets()
         self.white=self.ctx.texture((1,1),1,data=b'\xff')
         self.material_textures=[]
         self.load_materials()
@@ -103,24 +131,27 @@ class Renderer:
         for program in (self.prog,self.sky,self.volumetric_program):
             program['sun_dir'].value=tuple(SUN_DIRECTION)
 
-    def prepare_world(self):
-        if self.static_vao is not None:
-            return
-        triangles=self.build_world().reshape(-1,3,10)
+    def static_layer(self,mesh):
+        triangles=mesh.reshape(-1,3,10)
         # Keep neighbouring triangles in contiguous GPU ranges for both cameras.
         cells=np.floor(triangles[:,:,(0,2)].mean(axis=1)/52.).astype('i4')
         keys=cells[:,0]*(int(np.ptp(cells[:,1]))+1)+cells[:,1]
         order=np.argsort(keys,kind='stable')
         static=triangles[order].reshape(-1,10)
         starts=np.r_[0,np.flatnonzero(np.diff(keys[order]))+1]*3
-        self.cell_offsets=np.append(starts,len(static))
         low=np.minimum.reduceat(static[:,:3],starts,axis=0)
         high=np.maximum.reduceat(static[:,:3],starts,axis=0)
-        self.cell_centers=(low+high)*.5
-        self.cell_extents=(high-low)*.5+.28
-        self.static_vbo=self.ctx.buffer(static.tobytes())
-        dummy=self.ctx.buffer(np.zeros(14,dtype='f4').tobytes())
-        self.static_vao=self.ctx.vertex_array(self.prog,[(self.static_vbo,'3f 3f 3f 1f','in_pos','in_normal','in_color','in_surface'),(dummy,'3f 3f 1f 1f 1f 3f 1f 1f /i','i_pos','i_scale','i_yaw','i_pitch','i_roll','i_color','i_glow','i_alpha')])
+        vbo=self.ctx.buffer(static.tobytes())
+        vao=self.ctx.vertex_array(self.prog,[(vbo,'3f 3f 3f 1f','in_pos','in_normal','in_color','in_surface'),(self.static_dummy,'3f 3f 1f 1f 1f 3f 1f 1f /i','i_pos','i_scale','i_yaw','i_pitch','i_roll','i_color','i_glow','i_alpha')])
+        return {'vbo':vbo,'vao':vao,'offsets':np.append(starts,len(static)),'centers':(low+high)*.5,'extents':(high-low)*.5+.28}
+
+    def prepare_world(self):
+        if self.static_vao is not None:
+            return
+        main,detail=self.build_world()
+        self.static_dummy=self.ctx.buffer(np.zeros(14,dtype='f4').tobytes())
+        self.layers={'main':self.static_layer(main),'detail':self.static_layer(detail)}
+        self.static_vao=self.layers['main']['vao'];self.static_vbo=self.layers['main']['vbo']
         rng=random.Random(909)
         instances=[]
         for i in range(174000):
@@ -140,16 +171,28 @@ class Renderer:
             instances.append((x,height(x,z)-.035,z,size,size,size,rng.random()*math.tau,0.,0.,*color,-1.,1.))
         self.grass_instances=np.array(instances,dtype='f4')
 
-    def draw_static(self,view_projection):
+    def draw_static(self,view_projection,eye=None,shadow=False):
+        # Pebbles and small stones are a separate layer that light presets leave out.
+        detail=self.quality=='high' or (self.quality=='medium' and not shadow)
+        for name in (('main','detail') if detail else ('main',)):
+            self.draw_layer(self.layers[name],view_projection,eye)
+
+    def draw_layer(self,layer,view_projection,eye=None):
         # An AABB entirely outside any clip plane can cast no pixels in that pass.
         m=view_projection
+        centers,extents=layer['centers'],layer['extents']
         planes=np.stack((m[3]+m[0],m[3]-m[0],m[3]+m[1],m[3]-m[1],m[3]+m[2],m[3]-m[2]))
         axes=planes[:,:3].T
-        visible=np.all(self.cell_centers@axes+planes[:,3]+self.cell_extents@np.abs(axes)>=0.,axis=1)
+        visible=np.all(centers@axes+planes[:,3]+extents@np.abs(axes)>=0.,axis=1)
+        far=self.preset['draw_distance']
+        if far and eye is not None:
+            # Light presets skip whole world cells far behind the haze.
+            offset=np.maximum(np.abs(centers[:,(0,2)]-np.array((eye[0],eye[2])))-extents[:,(0,2)],0.)
+            visible&=np.einsum('ij,ij->i',offset,offset)<far*far
         marks=np.r_[False,visible,False]
         runs=np.flatnonzero(marks[1:]!=marks[:-1]).reshape(-1,2)
-        for start,end in self.cell_offsets[runs]:
-            self.static_vao.render(first=int(start),vertices=int(end-start))
+        for start,end in layer['offsets'][runs]:
+            layer['vao'].render(first=int(start),vertices=int(end-start))
 
     def load_materials(self):
         from PIL import Image
@@ -207,20 +250,44 @@ class Renderer:
         self.prog['wardrobe_art']=15
         self.material_textures.append((textiles,15))
 
+    def build_targets(self):
+        """(Re)create the off-screen buffers that depend on the quality preset."""
+        rw,rh=self.rw,self.rh
+        if self.hdr is None or self.hdr.size!=(rw,rh):
+            if self.hdr is not None:
+                for item in (self.scene,self.reflection_fbo,self.volumetric_fbo,self.hdr,self.depth,
+                             self.reflection_color,self.reflection_depth,self.volumetric):
+                    item.release()
+            self.hdr=self.ctx.texture((rw,rh),4,dtype='f2');self.hdr.filter=(moderngl.LINEAR,moderngl.LINEAR);self.hdr.repeat_x=False;self.hdr.repeat_y=False
+            self.depth=self.ctx.depth_renderbuffer((rw,rh));self.scene=self.ctx.framebuffer([self.hdr],self.depth)
+            self.reflection_color=self.ctx.texture((rw,rh),4,dtype='f2');self.reflection_color.filter=(moderngl.LINEAR,moderngl.LINEAR)
+            self.reflection_depth=self.ctx.depth_texture((rw,rh));self.reflection_depth.compare_func='';self.reflection_depth.repeat_x=False;self.reflection_depth.repeat_y=False
+            self.reflection_fbo=self.ctx.framebuffer([self.reflection_color],self.reflection_depth)
+            self.volumetric=self.ctx.texture((max(1,rw//4),max(1,rh//4)),4,dtype='f2');self.volumetric.filter=(moderngl.LINEAR,moderngl.LINEAR)
+            self.volumetric_fbo=self.ctx.framebuffer([self.volumetric])
+        # Without fog the atmosphere buffer is simply black, so clear it once.
+        self.volumetric_fbo.use();self.ctx.clear(0.,0.,0.,0.)
+        size=self.preset['shadow'] or 16
+        if self.shadow is None or self.shadow.width!=size:
+            if self.shadow is not None:
+                self.shadowfbo.release();self.shadow.release()
+            self.shadow=self.ctx.depth_texture((size,size));self.shadow.compare_func='';self.shadow.repeat_x=False;self.shadow.repeat_y=False
+            self.shadowfbo=self.ctx.framebuffer(depth_attachment=self.shadow)
+            self.shadowfbo.use();self.ctx.clear(depth=1.)
+        self.reflection_color.use(6);self.reflection_depth.use(7)
+        self.ctx.screen.use()
+
     def set_quality(self,quality):
-        self.quality=quality
-        size=SHADOW_SIZES.get(quality,1024)
-        if self.shadow.width==size:return
-        self.shadowfbo.release();self.shadow.release()
-        self.shadow=self.ctx.depth_texture((size,size));self.shadow.compare_func='';self.shadow.repeat_x=False;self.shadow.repeat_y=False
-        self.shadowfbo=self.ctx.framebuffer(depth_attachment=self.shadow)
+        self.quality=quality_key(quality);self.preset=QUALITY_PRESETS[self.quality]
+        self.rw=max(320,int(self.w*self.preset['scale']));self.rh=max(200,int(self.h*self.preset['scale']))
+        self.build_targets()
 
     def build_world(self):
         env_meshes={**self.meshes,'sphere':sphere(12,8),**{f'crag{i}':crag_mesh(156+i) for i in range(4)}}
-        pieces=[terrain_mesh()]
-        def add(kind,x,y,z,s,col,yaw=0,material=0):
+        pieces=[terrain_mesh()];detail=[]
+        def add(kind,x,y,z,s,col,yaw=0,material=0,into=None):
             mesh=transformed(env_meshes[kind],(x,y,z),s,col,yaw)
-            mesh[:,9]=material;pieces.append(mesh)
+            mesh[:,9]=material;(pieces if into is None else into).append(mesh)
         pieces.append(archive_stones(add))
         for course in COURSES.values():
             x,z=course.launch;y=height(x,z)
@@ -301,7 +368,7 @@ class Renderer:
             if biome(x,z)!='earth' or trail_distance(x,z)<1.5:continue
             y=height(x,z)
             width=rng.uniform(.08,.55)
-            add(f'crag{i%4}',x,y+.11,z,(width,width*.61,width*.87),(.81,.79,.73),rng.random()*math.tau,4)
+            add(f'crag{i%4}',x,y+.11,z,(width,width*.61,width*.87),(.81,.79,.73),rng.random()*math.tau,4,into=detail)
         for i in range(110):
             x,z=rng.uniform(64,195),rng.uniform(-24,193)
             if trail_distance(x,z)<2.1:
@@ -309,7 +376,7 @@ class Renderer:
             width=rng.uniform(.18,.86)
             rotation=rng.random()*math.tau
             if not ferry_channel(x,z):
-                add(f'crag{i%4}',x,height(x,z)+.09,z,(width,width*.62,width*.83),(.47,.44,.42),rotation,4)
+                add(f'crag{i%4}',x,height(x,z)+.09,z,(width,width*.62,width*.83),(.47,.44,.42),rotation,4,into=detail)
         # Hanging lanterns, wood overhangs and stone thresholds.
         for hx,hz in [(-12,15),(12,23),(-13,29)]:
             y=height(hx,hz)
@@ -317,18 +384,23 @@ class Renderer:
                 add('cube',hx+side*3.53,y+3.65,hz,(.10,.09,3.42),(.48,.39,.30),material=2)
                 add('cylinder',hx+side*2.8,y+2.6,hz-3.,(.19,.27,.19),(.91,.58,.23))
             for j in range(5):add('cube',hx,y+.12,hz-3-j*.8,(1.,.12,.35),(.84,.82,.73),material=4)
-        return np.concatenate(pieces)
+        return np.concatenate(pieces),np.concatenate(detail)
 
     def add(self,kind,pos,scale,color,yaw=0,glow=0,alpha=1,pitch=0,roll=0):
         self.batches[kind].append((*pos,*scale,yaw,pitch,roll,*color,glow,alpha))
-    def flush(self,clear=True):
+    def flush(self,clear=True,skip=()):
         self.prog['instanced']=True
         for k,items in self.batches.items():
-            if not items:continue
-            arr=np.array(items,dtype='f4');buf=self.buffers[k]
+            extra=self.extra_instances.get(k)
+            if k in skip or (not items and extra is None):continue
+            arr=np.array(items,dtype='f4').reshape(-1,14)
+            if extra is not None:arr=np.concatenate((arr,extra)) if len(arr) else extra
+            if not len(arr):continue
+            buf=self.buffers[k]
             if arr.nbytes>buf.size:buf.orphan(arr.nbytes)
-            buf.write(arr.tobytes());self.vaos[k].render(instances=len(items))
-            if clear:items.clear()
+            buf.write(arr.tobytes());self.vaos[k].render(instances=len(arr))
+            if clear:
+                items.clear();self.extra_instances.pop(k,None)
 
     def person(self,p,t,npc=False,*,on_terrain=True):
         c=p['character'];el=c['element'];x,y,z=p['x'],p['y'],p['z'];yaw=p['yaw'];robe,trim=ROBES[el]
@@ -391,14 +463,59 @@ class Renderer:
             part('sphere',hand[0]-side*.053,hand[1]-.04,hand[2]+.040,(.028,.061,.032),skin,roll=side*.40)
             if pose.aura>.05:
                 size=.07+pose.aura*.10
-                part('cone' if el=='fire' else 'sphere',hand[0],hand[1],hand[2]+.10,(size,size*(1.7 if el=='fire' else .7),size),trim,1)
+                if el=='fire':part('cone',hand[0],hand[1],hand[2]+.10,(size,size*1.7,size),trim,1)
+                elif el=='water':part('sphere',hand[0],hand[1],hand[2]+.10,(size*1.2,size,size*1.2),(.45,.80,1.),.45)
+                elif el=='earth':
+                    # Pebbles circle the fists instead of a glowing ball.
+                    for k in range(3):
+                        a=t*6+k*2.09
+                        part('boulder',hand[0]+math.cos(a)*.14,hand[1]+math.sin(a)*.10,hand[2]+.10,(.05,.04,.05),(.62,.55,.44),pitch=a)
+                else:part('ring',hand[0],hand[1],hand[2]+.10,(size*1.6,size*1.6,size),(.90,1.,.95),.5,roll=t*12)
+        if el=='earth' and p.get('action')=='light' and p.get('anim',0)>0 and not npc:
+            # The boulder is torn out of the ground in front of the bender, then thrown.
+            u=1-p['anim']/max(.01,p.get('anim_length',DURATIONS['light']))
+            release=RELEASE['earth']['light']/DURATIONS['light']
+            if u<release+.03:
+                rise=min(1.,u/release);rise=rise*rise*(3-2*rise)
+                hands=[pose.joints[s]['hand'] for s in (-1,1)]
+                hx=(hands[0][0]+hands[1][0])*.5;hy=(hands[0][1]+hands[1][1])*.5+.12;hz=(hands[0][2]+hands[1][2])*.5+.42
+                lx,ly,lz=hx*rise,-.35+(hy+.35)*rise,1.05+(hz-1.05)*rise
+                size=.30+.22*rise
+                part('boulder',lx,ly,lz,(size,size*.82,size*.9),(.74,.66,.54),pitch=rise*1.3,roll=rise*.6)
         part('neck',0,0,0,(1.,1.,1.),skin)
         style=who or c.get('haircut',ELEMENT_HAIR[el])
         part('face_'+(who or el),0,2.739,0,(1.,1.,1.),skin,-20 if p.get('speaking') else -4)
         part('locks_'+style,0,2.739,0,(1.,1.,1.),hair)
         details(part,who,el,trim)
-        if p.get('shield',0)>0 or p.get('block'):self.add('ring',(x,y+1.65,z+.3),(1.35,1.65,1.35),trim,t,1)
+        if p.get('shield',0)>0 or p.get('block'):self.guard(el,x,y,z,yaw,t,trim)
         if p.get('gliding'):self.glider(p,t)
+
+    def guard(self,el,x,y,z,yaw,t,trim):
+        """Shield and block: stone plates, a water bubble, a fire wall or a wind cocoon."""
+        if el=='earth':
+            for i in range(7):
+                a=t*.9+i*math.tau/7
+                h=y+.55+(i%3)*.62
+                self.add('boulder',(x+math.sin(a)*.78,h,z+math.cos(a)*.78),(.30,.24,.10),(.70,.62,.50),a,pitch=.15,roll=.1*math.sin(t+i))
+        elif el=='water':
+            for k in range(3):
+                self.add('ring',(x,y+1.45,z),(1.25,1.45,1.25),(.45,.82,1.),t*(1.4+k*.6)+k*1.05,.42)
+            for i in range(10):
+                a=t*3+i*math.tau/10
+                self.sprites.add((x+math.sin(a)*1.15,y+.8+math.sin(a*2+t*4)*.7,z+math.cos(a)*1.15),(.13,.2),(.55,.85,1.),2,.85)
+        elif el=='fire':
+            cs,sn=math.cos(yaw),math.sin(yaw)
+            for i in range(9):
+                side=(i-4)*.32
+                px,pz=x+math.sin(yaw)*1.0+cs*side,z+math.cos(yaw)*1.0-sn*side
+                flick=.85+.25*math.sin(t*17+i*2.3)
+                self.sprites.add((px,y+.7+abs(side)*.15,pz),(.42,1.25*flick),(1.,.4,.05),0,.9)
+        else:
+            for k in range(3):
+                self.sprites.add((x,y+.7+k*.75,z),(2.0,1.1),(.9,1.,.96),6,.35)
+            for i in range(8):
+                a=t*9+i*math.tau/8
+                self.sprites.add((x+math.sin(a)*1.05,y+.5+i*.25,z+math.cos(a)*1.05),(.6,.1),(.9,1.,.96),3,.6)
 
     def glider(self,p,t):
         x,y,z=p['x'],p['y'],p['z']
@@ -566,7 +683,7 @@ class Renderer:
         self.sky['dusk']=dusk
         self.post['portrait_lens']=bool(getattr(camera,'portrait',False))
         for texture,unit in self.material_textures:texture.use(unit)
-        self.scene.use();ctx.viewport=(0,0,self.w,self.h);ctx.clear(.2,.3,.4)
+        self.scene.use();ctx.viewport=(0,0,self.rw,self.rh);ctx.clear(.2,.3,.4)
         inverse_view=np.linalg.inv(camera.vp).T.astype('f4').tobytes()
         ctx.disable(moderngl.DEPTH_TEST)
         self.sky['inv_vp'].write(inverse_view);self.sky['eye'].value=tuple(camera.eye)
@@ -589,7 +706,9 @@ class Renderer:
             lit=bell['id'] in archive['bells']
             candidates.append((x,height(x,z)+1.35,z,10.,(.25,.86,.76) if lit else (.63,.37,.15)))
         for spell in effects.spells[-8:]:
-            if spell.get('element')=='fire':candidates.append((spell['x'],height(spell['x'],spell['z'])+1.2,spell['z'],10.,(1.,.30,.045)))
+            if spell.get('element')=='fire':
+                lightning=spell.get('art')=='ultimate'
+                candidates.append((spell['x'],height(spell['x'],spell['z'])+(4. if lightning else 1.2),spell['z'],18. if lightning else 10.,(.45,.62,1.4) if lightning else (1.,.30,.045)))
         candidates.sort(key=lambda l:(l[0]-float(camera.target[0]))**2+(l[2]-float(camera.target[2]))**2)
         lights=candidates[:6];self.prog['local_lights'].write(np.array([l[:4] for l in lights],dtype='f4').tobytes());self.prog['light_colors'].write(np.array([l[4] for l in lights],dtype='f4').tobytes())
         self.prog['camera_vp'].write(camera.vp.T.astype('f4').tobytes())
@@ -688,21 +807,17 @@ class Renderer:
                 r=6.5 if boss else (3 if e['kind']=='wisp' else 2.8)
                 self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.12,e['attack_z']),(r,.1,r),(.98,.26,.32),glow=1)
                 self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.13,e['attack_z']),(r*max(.05,1-e['timer']/1.15),.1,r*max(.05,1-e['timer']/1.15)),(1,.65,.41),glow=1)
-        for s in snapshot['projectiles']:
-            el=s['element'];col=ELEMENTS[el]['accent'];size=.44 if el=='earth' else .24
-            self.add('sphere',(s['x'],s['y'],s['z']),(size,size,size),col,t*5,0 if el=='earth' else 1)
-            for i in range(4):
-                k=.2+i*.18;self.add('sphere',(s['x']-s['dx']*k,s['y'],s['z']-s['dz']*k),(size*(1-i*.16),size*.7,size*(1-i*.16)),col,glow=1)
+        element_fx.projectiles(self,snapshot['projectiles'],t)
         # Gentle wildlife and drifting spirit lights.
         for i in range(16):
             x=math.sin(t*.05+i*4.3)*37;z=18+math.cos(t*.06+i*2.7)*32
             if near(x,z):self.add('cone',(x,height(x,z)+5+math.sin(t*.8+i),z),(.30,.08,.40),(.76,.81,.70),t*.1)
         grass=self.grass_instances
-        r=53 if self.quality=='high' else 24
-        mask=(grass[:,0]-float(camera.target[0]))**2+(grass[:,2]-float(camera.target[2]))**2<r*r
-        visible=grass[mask]
-        if self.quality!='high':visible=visible[::3]
-        self.batches['grass'].extend(visible.tolist())
+        r=self.preset['grass']
+        if r:
+            mask=(grass[:,0]-float(camera.target[0]))**2+(grass[:,2]-float(camera.target[2]))**2<r*r
+            visible=grass[mask][::self.preset['grass_step']]
+            if len(visible):self.extra_instances['grass']=visible
         self.add('river',(0,0,0),(1,1,1),(.15,.62,.66),glow=-2)
         water_batches={kind:self.batches[kind][:] for kind in ('river','water_pool','archive_water')}
         for kind in water_batches:self.batches[kind].clear()
@@ -710,86 +825,65 @@ class Renderer:
         # Actual shadow maps, including animated characters and enemies.
         focus=camera.target.copy()
         lv=look_at(focus+SUN_DIRECTION*120,focus)
-        shadow_radius=48 if self.quality=='high' else 42
+        shadow_radius=self.preset['shadow_radius']
         texel=2*shadow_radius/self.shadow.width
         lv[:2,3]=np.round(lv[:2,3]/texel)*texel
         ortho=np.eye(4,dtype='f4');ortho[0,0]=1/shadow_radius;ortho[1,1]=1/shadow_radius;ortho[2,2]=-2/250;ortho[2,3]=-1
         light_vp=ortho@lv;self.prog['light_vp'].write(light_vp.T.astype('f4').tobytes());self.prog['shadow_tex']=1
-        self.shadowfbo.use();ctx.viewport=(0,0,self.shadow.width,self.shadow.height);ctx.clear(depth=1.)
-        self.prog['depth_only']=True;self.prog['shadow_on']=False;self.white.use(1);self.prog['vp'].write(light_vp.T.astype('f4').tobytes())
-        self.prog['instanced']=False;self.draw_static(light_vp);self.flush(clear=False)
-        self.scene.use();ctx.viewport=(0,0,self.w,self.h);self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['depth_only']=False;self.prog['shadow_on']=True;self.shadow.use(1)
-        self.prog['instanced']=False;self.draw_static(camera.vp);self.flush()
-        ctx.copy_framebuffer(self.reflection_fbo,self.scene);self.scene.use();ctx.viewport=(0,0,self.w,self.h)
-        self.reflection_color.use(6);self.reflection_depth.use(7);self.prog['reflections']=self.quality=='high'
+        shadows=bool(self.preset['shadow'])
+        if shadows:
+            self.shadowfbo.use();ctx.viewport=(0,0,self.shadow.width,self.shadow.height);ctx.clear(depth=1.)
+            self.prog['depth_only']=True;self.prog['shadow_on']=False;self.white.use(1);self.prog['vp'].write(light_vp.T.astype('f4').tobytes())
+            # Grass blades barely show in the shadow map; light presets skip them there.
+            self.prog['instanced']=False;self.draw_static(light_vp,shadow=True);self.flush(clear=False,skip=() if self.quality=='high' else ('grass',))
+        self.scene.use();ctx.viewport=(0,0,self.rw,self.rh);self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['depth_only']=False;self.prog['shadow_on']=shadows;self.shadow.use(1)
+        self.prog['instanced']=False;self.draw_static(camera.vp,camera.eye);self.flush()
+        ctx.copy_framebuffer(self.reflection_fbo,self.scene);self.scene.use();ctx.viewport=(0,0,self.rw,self.rh)
+        self.reflection_color.use(6);self.reflection_depth.use(7);self.prog['reflections']=self.preset['reflections']
         for kind,items in water_batches.items():self.batches[kind].extend(items)
         self.flush();self.prog['reflections']=False
         if keeper_warning:
             self.archive_warnings(keeper_warning['hazards'],1.-keeper_warning['timer']/keeper_warning['windup'])
         if not getattr(camera,'hide_viewer',False):self.flight_details(snapshot,viewer_id,t,near)
-        for spell in effects.spells:
-            x,z=spell['x'],spell['z'];y=height(x,z);age=spell['duration']-spell['life'];progress=age/spell['duration'];el=spell.get('element','air');col=spell['color'];rad=spell.get('radius',2)
-            if spell['kind']=='nova':
-                if el=='earth':
-                    for j in range(14):
-                        angle=j*math.tau/14;r=rad*(.45+progress*.45);lift=math.sin(progress*math.pi)*1.8
-                        self.add('sphere',(x+math.sin(angle)*r,y+lift,z+math.cos(angle)*r),(.35,.55,.35),(.48,.43,.30),angle+age)
-                    self.add('flat_ring',(x,y+.12,z),(rad*(.4+progress*.6),.2,rad*(.4+progress*.6)),(.84,.72,.37),glow=.65)
-                elif el in ('air','shadow'):
-                    for j in range(95):
-                        f=j/95;angle=f*math.tau*3+age*9;r=rad*(.35+.55*f)*(1-progress*.4)
-                        self.add('sphere',(x+math.sin(angle)*r,y+.2+f*4,z+math.cos(angle)*r),(.09,.055,.09),col,glow=.6)
-                    self.add('flat_ring',(x,y+.3,z),(rad*progress,.2,rad*progress),col,glow=.6)
-                elif el=='fire' and spell.get('art')=='ultimate':
-                    for bolt in range(5):
-                        dx=math.sin(bolt*1.3)*2;dz=math.cos(bolt*1.9)*2
-                        for j in range(24):
-                            f=j/24;offset=math.sin(j*2.9+bolt)*.20
-                            self.add('sphere',(x+dx+offset,y+f*13,z+dz+offset),(.11,.35,.11),( .66,.82,1.),glow=1)
-                elif el=='fire':
-                    for j in range(34):
-                        angle=j*math.tau/34;r=rad*(.35+progress*.6);sz=(1-progress)*.65
-                        self.sprites.add((x+math.sin(angle)*r,y+.65+math.sin(j+age*12)*.15,z+math.cos(angle)*r),(sz*1.05,sz*2.4),(1.,.4,.03),0,1-progress*.55)
-                else:
-                    for j in range(65):
-                        angle=j*math.tau/65+age*2;r=rad*(.4+progress*.5)
-                        self.add('sphere',(x+math.sin(angle)*r,y+.8+math.sin(angle*3+age*4)*.5,z+math.cos(angle)*r),(.17,.30,.17),col,glow=.6)
-            elif spell['kind'] in ('perfect_dodge','counterstrike'):
-                scale=(.75+progress*4.4) if spell['kind']=='counterstrike' else (.35+progress*2.2)
-                self.add('flat_ring',(x,y+.20,z),(scale,.16,scale),col,glow=1.-progress*.67)
-                self.add('flat_ring',(x,y+.29,z),(scale*.83,.08,scale*.83),(.96,.80,.47),glow=.67)
-            elif spell['kind']=='dash':
-                for j in range(20):
-                    angle=j*math.tau/20+age*5;r=1+progress*2
-                    self.add('sphere',(x+math.sin(angle)*r,y+progress*2,z+math.cos(angle)*r),(.08,.2,.08),col,glow=.7)
-            elif spell['kind'] in ('archive_bell','archive_impact'):
-                radius=rad*(.18+.82*progress)
-                self.add('flat_ring',(x,max(y,ARCHIVE_LEVEL)+.18,z),(radius,.22,radius),
-                         (.47,.93,.83) if spell['kind']=='archive_bell' else (1.,.63,.24),glow=1.-progress*.45)
-        for p in effects.particles:
-            size=p[9]*min(1,p[6]*4);pos=(p[0],p[1],p[2])
-            if p[10]=='fire':
-                self.sprites.add(pos,(size*1.6,size*3.1),p[8],0,min(1,p[6]*3))
-                if p[6]>.4:self.sprites.add((p[0],p[1]+.55,p[2]),(size*3,size*3),(.2,.2,.2),1,min(1,p[6]*2))
-            elif p[10]=='earth':self.add('sphere',pos,(size,size*.7,size),(.60,.50,.32),t*3)
-            elif p[10]=='water':self.sprites.add(pos,(size*.75,size*1.9),p[8],2,min(1,p[6]*3))
-            else:self.sprites.add(pos,(size*2.4,size*.9),p[8],3,min(1,p[6]*3))
+        element_fx.spells(self,effects.spells,t)
+        element_fx.particles(self,effects.particles,t)
         self.flush()
         self.sprites.render(camera,t,self.scene)
         # Integrate real shadowed height fog at quarter resolution.
-        self.volumetric_fbo.use();ctx.viewport=(0,0,self.w//4,self.h//4);ctx.disable(moderngl.DEPTH_TEST)
+        ctx.disable(moderngl.DEPTH_TEST)
         self.reflection_depth.use(7);self.shadow.use(1)
-        vp=self.volumetric_program;vp['depth_texture']=7;vp['shadow_map']=1;vp['inv_vp'].write(inverse_view);vp['light_vp'].write(light_vp.T.astype('f4').tobytes());vp['eye'].value=tuple(camera.eye);vp['strength']=.85 if self.quality=='high' else .15
-        self.volumetric_vao.render(moderngl.TRIANGLE_STRIP)
+        if self.preset['fog'] and shadows:
+            self.volumetric_fbo.use();ctx.viewport=self.volumetric_fbo.viewport
+            vp=self.volumetric_program;vp['depth_texture']=7;vp['shadow_map']=1;vp['inv_vp'].write(inverse_view);vp['light_vp'].write(light_vp.T.astype('f4').tobytes());vp['eye'].value=tuple(camera.eye);vp['strength']=self.preset['fog']
+            self.volumetric_vao.render(moderngl.TRIANGLE_STRIP)
         ctx.screen.use();ctx.viewport=(0,0,self.w,self.h);ctx.disable(moderngl.DEPTH_TEST)
-        self.volumetric.use(8);self.post['atmosphere']=8;self.post['depth_texture']=7;self.post['focus']=camera.distance;self.post['indirect_strength']=.8 if self.quality=='high' else .2;self.post['post_region']=self.sky_region
-        self.hdr.use(0);self.post['scene']=0;self.post['resolution']=(self.w,self.h);self.post['strength']=1. if self.quality=='high' else .35;self.postvao.render(moderngl.TRIANGLE_STRIP)
+        self.volumetric.use(8);self.post['atmosphere']=8;self.post['depth_texture']=7;self.post['focus']=camera.distance;self.post['indirect_strength']=self.preset['indirect'];self.post['post_region']=self.sky_region
+        self.post['simple_post']=self.preset['simple_post']
+        self.hdr.use(0);self.post['scene']=0;self.post['resolution']=(self.rw,self.rh);self.post['strength']=self.preset['bloom'];self.postvao.render(moderngl.TRIANGLE_STRIP)
         self.draw_ui(ui)
+
+    def ui_bytes(self,ui):
+        """Upload the interface without a full-screen pixel conversion every frame.
+
+        pygame.image.tobytes reorders 4 MB of pixels on the CPU (about 20 ms on a
+        laptop). Instead the surface memory is sent as-is and the GPU texture
+        swizzle puts the channels in place.
+        """
+        if ui.get_bitsize()==32 and ui.get_pitch()==ui.get_width()*4 and ui.get_size()==self.texture.size:
+            masks=ui.get_masks()
+            if all(m in (0xff,0xff00,0xff0000,0xff000000) for m in masks) and len(set(masks))==4:
+                order=['']*4
+                for channel,mask in zip('RGBA',masks):order[(0xff,0xff00,0xff0000,0xff000000).index(mask)]=channel
+                swizzle=''.join('RGBA'[order.index(channel)] for channel in 'RGBA')
+                if self.texture.swizzle!=swizzle:self.texture.swizzle=swizzle
+                return ui.get_buffer()
+        if self.texture.swizzle!='RGBA':self.texture.swizzle='RGBA'
+        return pygame.image.tobytes(ui,'RGBA')
 
     def draw_ui(self,ui):
         ctx=self.ctx
         ctx.disable(moderngl.DEPTH_TEST);ctx.enable(moderngl.BLEND);ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
-        self.texture.write(pygame.image.tobytes(ui,'RGBA'));self.texture.use();self.uip['tex']=0;self.uivao.render(moderngl.TRIANGLE_STRIP);ctx.disable(moderngl.BLEND)
+        self.texture.write(self.ui_bytes(ui));self.texture.use();self.uip['tex']=0;self.uivao.render(moderngl.TRIANGLE_STRIP);ctx.disable(moderngl.BLEND)
 
     def screenshot(self,path):
         from PIL import Image

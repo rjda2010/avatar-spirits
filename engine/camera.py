@@ -1,7 +1,10 @@
 """Third-person orbit camera with screen-relative movement and a collision boom."""
 import math
 import numpy as np
-from world.terrain import height, PROPS, ARCHIVE_COLUMNS
+from world.terrain import height, floor_height, PROPS, ARCHIVE_COLUMNS
+
+# How far the lens may rise over a boulder or hill before it pulls in instead.
+MAX_LIFT = 3.2
 
 
 def normalize(v):
@@ -71,6 +74,24 @@ def segment_box(start, delta, low, high):
     return enter
 
 
+def ground_lift(start, end, padding=.35, samples=24):
+    """How far the far end of the boom must rise to pass over hills and boulders.
+
+    Raising the end by L raises a point at fraction t by L*t, so each low sample
+    asks for deficit/t. Lifting over a low rock keeps the view instead of
+    slamming the lens into the back of the character.
+    """
+    delta = end - start
+    lift = 0.
+    for i in range(1, samples + 1):
+        t = i / samples
+        point = start + delta * t
+        deficit = floor_height(point[0], point[2]) + padding - point[1]
+        if deficit > 0:
+            lift = max(lift, deficit / t)
+    return lift
+
+
 def obstruction_fraction(start, end):
     """Sweep a padded camera through terrain, trunks, rocks, and village walls."""
     delta = end - start
@@ -79,17 +100,19 @@ def obstruction_fraction(start, end):
     for i in range(1, 41):
         t = i / 40
         point = start + delta * t
-        if point[1] < height(point[0], point[2]) + padding:
+        if point[1] < floor_height(point[0], point[2]) + padding:
             fraction = max(0., (i - 1) / 40)
             break
     for kind, x, z, scale, _ in PROPS:
-        radius = (.36 if kind == 'tree' else 1.8) * scale + padding
+        if kind != 'tree':
+            continue  # Boulders are tested against their real surface above.
+        radius = .36 * scale + padding
         if x + radius < min(start[0], end[0]) or x - radius > max(start[0], end[0]):
             continue
         if z + radius < min(start[2], end[2]) or z - radius > max(start[2], end[2]):
             continue
         base = height(x, z)
-        top = base + (4.6 if kind == 'tree' else 2.) * scale
+        top = base + 4.6 * scale
         hit = segment_box(start, delta, (x-radius, base-padding, z-radius),
                           (x+radius, top+padding, z+radius))
         if hit is not None:
@@ -131,6 +154,7 @@ class Camera:
         self.shake = 0.
         self.boom_distance = self.distance
         self.clear_distance = self.distance
+        self.lift = 0.
 
     def orbit(self, dx, dy, sensitivity):
         # Looking along +Z, screen-right is -X (cross(forward, world-up)).
@@ -153,6 +177,7 @@ class Camera:
         self.target = np.array([p['x'], p['y'] + 1.8, p['z']], dtype=float)
         self.yaw, self.pitch, self.distance = 0., .24, 8.8
         self.boom_distance = self.clear_distance = self.distance
+        self.lift = 0.
         self.shake = 0.
 
     def update(self, p, dt, aspect, time):
@@ -168,8 +193,19 @@ class Camera:
                               math.sin(self.pitch),
                               -math.cos(self.yaw) * math.cos(self.pitch)])
         end = self.target + direction * self.boom_distance
+        # Rise over low boulders and bumps first; only pull in for what is left.
+        wanted = ground_lift(self.target, end)
+        wanted = wanted if wanted <= MAX_LIFT else 0.
+        if wanted > self.lift:
+            self.lift = wanted
+        else:
+            self.lift += (wanted - self.lift) * (1 - math.exp(-5 * dt))
+        lifted = direction * self.boom_distance + np.array([0., self.lift, 0.])
+        boom = float(np.linalg.norm(lifted))
+        direction = lifted / max(boom, 1e-6)
+        end = self.target + lifted
         fraction = obstruction_fraction(self.target, end)
-        safe = self.boom_distance if fraction == 1. else max(.35, self.boom_distance * fraction - .08)
+        safe = boom if fraction == 1. else max(.35, boom * fraction - .08)
         if safe < self.clear_distance:
             self.clear_distance = safe  # Pull in immediately before hitting a wall.
         else:

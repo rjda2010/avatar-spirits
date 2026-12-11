@@ -20,7 +20,7 @@ class ObjectiveTests(unittest.TestCase):
         self.sim.interact(self.player)
 
     def test_story_uses_current_guardian_then_shrine_then_next_echo(self):
-        self.assertEqual(self.choices()['story'].title, 'Keeper Sena')
+        self.assertEqual(self.choices()['story'].title, 'Keeper Reijer')
         self.assertNotIn('frost', self.choices())
         self.talk_to('sena')
 

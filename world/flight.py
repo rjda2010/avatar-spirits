@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import math
 
 from config import WORLD_LIMIT
-from world.terrain import blocked, height
+from world.terrain import blocked, floor_height, height
 
 GLIDER = 'silkwing_glider'
 LAUNCH_SECONDS = 1.65
@@ -75,7 +75,7 @@ def valid_records(records):
 
 
 def at_launch(player):
-    if player['gliding'] or player['y']>height(player['x'],player['z'])+.40:
+    if player['gliding'] or player['y']>floor_height(player['x'],player['z'])+.40:
         return None
     return next((course for course in COURSES.values()
                  if math.hypot(player['x']-course.launch[0],player['z']-course.launch[1])<4.25),None)
@@ -161,7 +161,7 @@ def glide_motion(sim,player,inp,dt):
                 headroom=max(0.,min(1.,(height(cx,cz)+ceiling-y)/3.5))
                 vertical=max(vertical,-2.25+11.5*edge*headroom)
     player['vy']+=(vertical-player['vy'])*min(1.,dt*5.5)
-    floor=height(x,z)
+    floor=floor_height(x,z)
     y+=player['vy']*dt
     if y<=floor+.11:
         player.update(x=x,z=z,y=floor,vy=0.,gliding=False,glide_bank=0.)
@@ -181,7 +181,7 @@ def check_course(sim,player):
         abandon(sim,player,'Time expired')
         return
     if not player['gliding']:
-        if player['y']<=height(player['x'],player['z'])+.14:
+        if player['y']<=floor_height(player['x'],player['z'])+.14:
             abandon(sim,player,'Landed before the final gate')
         return
     x,y,z=course.gates[run['gate']]

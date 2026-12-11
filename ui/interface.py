@@ -331,7 +331,7 @@ class Interface:
                     elif j==rank:self.button('Learn · 1 SP',(x+188,y+76,130,26),f'skill:{branch}',c['points']>0,True)
         elif panel=='inventory':
             self.title('Your belongings','Satchel & relics','Collect treasure, gather moonleaf, and free corrupted spirits.')
-            for i,(key,label,txt) in enumerate([('tonic','Healing tonics','Restore 65 health. Use in battle with H.'),('essence','Spirit essence','Return five to Taro in Lantern Haven.'),('relic','Ancient relics','Bring three to Orin at the Air Temple for a skill point.')]):
+            for i,(key,label,txt) in enumerate([('tonic','Healing tonics','Restore 65 health. Use in battle with H.'),('essence','Spirit essence','Return five to Naoufal in Lantern Haven.'),('relic','Ancient relics','Bring three to Ruben at the Air Temple for a skill point.')]):
                 x=90+i*370;self.panel((x,260,335,270));self.text(str(c['inventory'][key]),x+167,300,64,GOLD,True,True);self.text(label,x+167,389,25,INK,True,True);self.wrap(txt,x+24,443,287,17)
                 if key=='tonic':self.button('Drink tonic',(x+24,555,287,45),'tonic',c['inventory'][key]>0,True)
         elif panel=='journal':
@@ -442,12 +442,12 @@ class Interface:
         character=p['character']
         unlocked=has_glider(character)
         subtitle=f'{jump} in the air deploys the wing. Blue currents lift you. Hold {block} to dive.'
-        self.title('Air trails','The Silkwing routes',subtitle if unlocked else 'Speak with Orin to unlock the Silkwing Glider and all three routes.')
+        self.title('Air trails','The Silkwing routes',subtitle if unlocked else 'Speak with Ruben to unlock the Silkwing Glider and all three routes.')
         if not unlocked:
             self.panel((90,254,1070,216))
-            self.text('Meet Orin at the Wind Temple',117,277,33,INK,True)
-            self.wrap('Orin keeps a spare Silkwing at the Temple of the Last Wind in the northeastern highlands.',117,334,710,19)
-            self.button('Track Orin',(117,401,217,42),'track:sky:orin',accent=True)
+            self.text('Meet Ruben at the Wind Temple',117,277,33,INK,True)
+            self.wrap('Ruben keeps a spare Silkwing at the Temple of the Last Wind in the northeastern highlands.',117,334,710,19)
+            self.button('Track Ruben',(117,401,217,42),'track:sky:orin',accent=True)
             if story_finished or 'sky' in character['discovered']:
                 self.button('Visit Wind Temple',(353,401,231,42),'flight_travel:orin')
             self.button('Open atlas',(90,627,220,43),'panel:map')
@@ -470,8 +470,11 @@ class Interface:
         self.text('SOUND & CAMERA',90,237,15,GOLD);self.text(f'Volume   {int(st["volume"]*100)}%',90,278,21)
         self.button('−',(325,273,48,40),'volume:-');self.button('+',(385,273,48,40),'volume:+')
         self.text(f'Mouse sensitivity   {st["sensitivity"]:.3f}',90,349,20);self.button('−',(426,345,48,40),'sensitivity:-');self.button('+',(486,345,48,40),'sensitivity:+')
-        self.text('FOLIAGE & BLOOM',90,438,15,GOLD);self.button('High' if st['quality']=='high' else 'Performance',(90,476,440,45),'quality',accent=True)
-        self.wrap('High enables water reflections, richer atmosphere, dense grass, and stronger bloom. F9 takes an 8K photo; mouse wheel controls camera distance.',90,552,445,18)
+        from engine.renderer import QUALITY_PRESETS,QUALITY_DESCRIPTIONS,quality_key
+        level=quality_key(st['quality']);preset=QUALITY_PRESETS[level]
+        self.text('GRAFISCHE KWALITEIT · klik om te wisselen',90,438,15,GOLD)
+        self.button(f'{preset["label"]}   ·   {int(preset["scale"]*100)}% resolutie',(90,476,440,45),'quality',accent=True)
+        self.wrap(QUALITY_DESCRIPTIONS[level]+(f'  Nu {g.fps:.0f} FPS.' if g.fps>1 else '')+' Druk F3 voor de FPS-teller.',90,540,445,18)
         self.text('CONTROLS · '+('Press any key…' if g.rebinding else 'click to remap'),632,237,15,GOLD)
         for i,(action,key) in enumerate(st['controls'].items()):
             col,row=divmod(i,10);x=632+col*278;y=277+row*40

@@ -7,7 +7,7 @@ from world import crossing, flight, tidesong
 from world.moonwake import Moonwake
 from world.combat import impact_radius, imminent_hit
 from world.archive import Archive, KEEPER_ID, can_wear_mantle
-from world.terrain import height, blocked, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE_ENTRY, archive_distance, LORE
+from world.terrain import height, floor_height, blocked, STEP_HEIGHT, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE_ENTRY, archive_distance, LORE
 
 def distance(a,b):return math.hypot(a['x']-b['x'],a['z']-b['z'])
 def clamp(v,a,b):return max(a,min(b,v))
@@ -47,13 +47,13 @@ class Simulation:
         p['name']=str(p['name'])[:18];p['level']=int(clamp(int(p['level']),1,50))
         p['skills']={b:int(clamp(p.get('skills',{}).get(b,0),0,3)) for b in BRANCHES}
         p['points']=int(clamp(p.get('points',0),0,49))
-        self.players[pid]={'id':pid,'character':p,'x':0.,'z':2.,'y':height(0,2),'vy':0.,'yaw':0.,'hp':float(max_hp(p)),'energy':100.,'cooldowns':{'light':0.,'heavy':0.,'ability':0.,'ultimate':0.,'dodge':0.},'action':'idle','anim':0.,'anim_length':.5,'gait':0.,'action_serial':0,'hit_react':0.,'shield':0.,'invuln':0.,'block':False,'combo':0,'last_attack':-9.,'down':0.,'message':'Welcome to Lantern Haven. Find Keeper Sena.','message_time':8.,'moving':False,'dash':0.}
+        self.players[pid]={'id':pid,'character':p,'x':0.,'z':2.,'y':height(0,2),'vy':0.,'yaw':0.,'hp':float(max_hp(p)),'energy':100.,'cooldowns':{'light':0.,'heavy':0.,'ability':0.,'ultimate':0.,'dodge':0.},'action':'idle','anim':0.,'anim_length':.5,'gait':0.,'action_serial':0,'hit_react':0.,'shield':0.,'invuln':0.,'block':False,'combo':0,'last_attack':-9.,'down':0.,'message':'Welcome to Lantern Haven. Find Keeper Reijer.','message_time':8.,'moving':False,'dash':0.}
         flight.clear(self.players[pid])
         self.players[pid]['counter']=0.
         self.players[pid]['ferry_focus']=crossing.stage(p) not in ('sena','done')
         self.players[pid]['tide_focus']=tidesong.active(p) and not self.players[pid]['ferry_focus']
         if self.quest['finished']:
-            self.players[pid]['message']='The Drowned Archive awaits in the atlas.' if self.archive.started else 'Keeper Sena is waiting in Lantern Haven.'
+            self.players[pid]['message']='The Drowned Archive awaits in the atlas.' if self.archive.started else 'Keeper Reijer is waiting in Lantern Haven.'
         self.inputs[pid]={}
         return self.players[pid]
 
@@ -176,7 +176,7 @@ class Simulation:
                 mentor=next(npc for npc in crossing.cast(p['character']) if npc['id']=='orin')
                 x,z=mentor['x'],mentor['z']+3.8
                 heading=math.pi
-                message='Speak with Orin to learn about the Silkwing.'
+                message='Speak with Ruben to learn about the Silkwing.'
             else:
                 course=next((c for c in flight.COURSES.values() if c.key==place),None)
                 if not course or not flight.has_glider(p['character']):return
@@ -201,7 +201,7 @@ class Simulation:
     def attack(self,p,kind):
         if p['hp']<=0:return
         if kind=='jump':
-            ground=height(p['x'],p['z'])
+            ground=floor_height(p['x'],p['z'])
             if p['gliding'] or p['y']>ground+.32:
                 flight.toggle(self,p)
             elif p['y']<=ground+.12:
@@ -231,7 +231,7 @@ class Simulation:
                 p['counter']=2.7
                 cd['heavy']=0.
                 self.emit('perfect_dodge',player=p['id'],x=p['x'],z=p['z'],element=el)
-            p['dash']=.23;p['invuln']=.4;self.emit('dash',x=p['x'],z=p['z'],element=el);return
+            p['dash']=.23;p['invuln']=.4;self.emit('dash',x=p['x'],z=p['z'],element=el,yaw=p['yaw']);return
         if counter:
             dmg*=1.65
             p['counter']=0.
@@ -248,30 +248,31 @@ class Simulation:
         if kind=='light':
             dmg*=1.5 if p['combo']==3 else 1
             self.projectiles.append({'id':self.seq+1,'owner':p['id'],'x':p['x']+dx,'z':p['z']+dz,'y':p['y']+2.1,'dx':dx,'dz':dz,'life':1.2,'speed':24 if el!='earth' else 17,'damage':dmg*(1.3 if el=='earth' else 1),'element':el,'pierce':False,'hit':[]})
-            self.emit('cast',x=p['x']+dx,z=p['z']+dz,element=el,yaw=p['yaw'])
+            self.emit('cast',x=p['x']+dx,z=p['z']+dz,element=el,yaw=p['yaw'],combo=p['combo'])
         elif kind=='heavy':
             if el=='water':
                 self.projectiles.append({'id':self.seq+1,'owner':p['id'],'x':p['x']+dx,'z':p['z']+dz,'y':p['y']+2.1,'dx':dx,'dz':dz,'life':1.8,'speed':30,'damage':dmg*2.7,'element':el,'pierce':True,'hit':[]})
-                self.emit('nova',x=p['x'],z=p['z'],element=el,radius=3.)
+                self.emit('nova',x=p['x'],z=p['z'],element=el,radius=3.,art='lance',yaw=yaw)
             else:
                 radius=9 if el=='air' else 7.5
-                self.area(p,p['x']+dx*2,p['z']+dz*2,radius,dmg*2.3,el,cone=el=='fire')
+                self.area(p,p['x']+dx*2,p['z']+dz*2,radius,dmg*2.3,el,cone=el=='fire',art='heavy')
         elif kind=='ability':
             if el in ('fire','air'):
                 p['dash']=.45 if el=='air' else .34;p['invuln']=.6
-                self.area(p,p['x']+dx*4,p['z']+dz*4,5,dmg*1.5,el)
+                self.area(p,p['x']+dx*4,p['z']+dz*4,5,dmg*1.5,el,art='ability')
             else:
                 p['shield']=6 if el=='earth' else 4
                 if el=='water':p['hp']=min(max_hp(c),p['hp']+22)
-                self.emit('nova',x=p['x'],z=p['z'],element=el,radius=4.)
+                self.emit('nova',x=p['x'],z=p['z'],element=el,radius=4.,art='ability',player=p['id'])
         elif kind=='ultimate':
-            self.area(p,p['x']+dx*5,p['z']+dz*5,13,dmg*5.5,el)
+            self.area(p,p['x']+dx*5,p['z']+dz*5,13,dmg*5.5,el,art='ultimate')
             if el=='water':
                 for ally in self.players.values():
                     if distance(p,ally)<18:ally['hp']=min(max_hp(ally['character']),ally['hp']+50)
 
-    def area(self,p,x,z,radius,damage,element,cone=False):
-        self.emit('nova',x=x,z=z,element=element,radius=radius,art='ultimate' if radius>=13 else 'heavy')
+    def area(self,p,x,z,radius,damage,element,cone=False,art=None):
+        self.emit('nova',x=x,z=z,element=element,radius=radius,art=art or ('ultimate' if radius>=13 else 'heavy'),yaw=p['yaw'],
+                  cx=p['x'],cz=p['z'])
         for e in self.enemies.values():
             if e['hp']<=0 or math.hypot(e['x']-x,e['z']-z)>radius:continue
             if e['id']=='rift' and len(self.quest['seals'])<3:continue
@@ -347,7 +348,7 @@ class Simulation:
             if flight.has_glider(p['character']):
                 flight.launch(self,p,course)
             else:
-                self.tell(p,'Orin at the Temple of the Last Wind has a wing for you.')
+                self.tell(p,'Ruben at the Temple of the Last Wind has a wing for you.')
             return
         c=p['character']
         for npc in crossing.cast(c):
@@ -366,7 +367,7 @@ class Simulation:
                     if 'sky_lore' not in c['lore']:c['lore'].append('sky_lore');self.xp(p,100)
                     if c['inventory']['relic']>=3:
                         c['inventory']['relic']-=3;c['points']+=1
-                        self.tell(p,'Orin restored an ancient teaching: +1 skill point for 3 relics.')
+                        self.tell(p,'Ruben restored an ancient teaching: +1 skill point for 3 relics.')
                     learned=flight.learn(self,p)
                     text=('Take this Silkwing. Jump and press Jump again in the air to open it. Find launch platforms in the Sky Trails page of the atlas. Hold Block in flight to dive.'
                           if learned else 'The Hollow Keeper is not your enemy. The corruption is. Three echoes will open his prison. Speak his name: Nahl.')
@@ -499,7 +500,8 @@ class Simulation:
         remaining=[]
         for s in self.projectiles:
             s['life']-=dt;s['x']+=s['dx']*s['speed']*dt;s['z']+=s['dz']*s['speed']*dt;s['y']=height(s['x'],s['z'])+2.1
-            if blocked(s['x'],s['z'],.15):s['life']=0
+            # Projectiles sail over low boulders but still strike trunks, walls and big rocks.
+            if blocked(s['x'],s['z'],.15,altitude=s['y']-.6):s['life']=0
             owner=self.players.get(s['owner'])
             if owner:
                 for e in self.enemies.values():
@@ -525,11 +527,18 @@ class Simulation:
         nz=clamp(p['z']+mz/length*speed*dt,-WORLD_LIMIT,WORLD_LIMIT)
         # Folding the wing above an obstacle keeps the same altitude-aware collision
         # until the character has descended to ordinary jumping height.
-        altitude=p['y'] if p['y']>height(p['x'],p['z'])+2.5 else None
-        if not blocked(nx,p['z'],altitude=altitude):p['x']=nx
-        if not blocked(p['x'],nz,altitude=altitude):p['z']=nz
+        ground=floor_height(p['x'],p['z'])
+        grounded=p['vy']<=0 and p['y']<=ground+.05
+        altitude=p['y'] if p['y']>ground+2.5 else None
+        feet=p['y']
+        if not blocked(nx,p['z'],altitude=altitude,feet=feet):p['x']=nx
+        if not blocked(p['x'],nz,altitude=altitude,feet=feet):p['z']=nz
+        floor=floor_height(p['x'],p['z'])
+        if grounded and floor<=p['y']<=floor+STEP_HEIGHT+.2:
+            # Walk down the far side of a boulder instead of floating off its edge.
+            p['y']=floor;p['vy']=0
+            return
         p['vy']-=19*dt;p['y']+=p['vy']*dt
-        floor=height(p['x'],p['z'])
         if p['y']<floor:p['y']=floor;p['vy']=0
 
     def snapshot(self,viewer=None):

@@ -14,38 +14,38 @@ RIDE_TIME = 5.6
 SIGNAL = ('low', 'low', 'high')
 EVIDENCE = ('lift', 'count', 'glass')
 OBSERVATIONS = {
-    'closed':'Taro’s koperen spijker steekt nog boven het hout uit. Aan deze kant van de bank zie je alleen oude verf.',
+    'closed':'Naoufals koperen spijker steekt nog boven het hout uit. Aan deze kant van de bank zie je alleen oude verf.',
     'lift':'De spijker geeft mee. Onder het achterdek zie je een rij inkepingen. Iets blauws rolt tegen de rand.',
     'count':'Je telt zes rechte kerven en één scheve. Zeven passagiers. Iemand hield nog bij wie er aan boord kwam toen de boot al bewoog.',
-    'glass':'Een blauwe knikker. In het glas hangt een piepklein luchtbelletje. Het groene koord eromheen herken je van Orins windwijzers.',
+    'glass':'Een blauwe knikker. In het glas hangt een piepklein luchtbelletje. Het groene koord eromheen herken je van Rubens windwijzers.',
 }
 STAGES = ('sena', 'taro', 'wreck', 'orin', 'signal', 'choice', 'home', 'done')
 ENDINGS = ('names', 'watch')
-NAMES = {'sena':'Sena', 'taro':'Taro', 'orin':'Orin', 'relic':'De roeibank', 'bell':'De veerbel'}
-ROLES = {'sena':'Hoedster van Lantern Haven', 'taro':'Scheepstimmerman', 'orin':'Archivaris van de wind',
+NAMES = {'sena':'Reijer', 'taro':'Naoufal', 'orin':'Ruben', 'relic':'De roeibank', 'bell':'De veerbel'}
+ROLES = {'sena':'Hoeder van Lantern Haven', 'taro':'Scheepstimmerman', 'orin':'Archivaris van de wind',
          'relic':'Onder het achterdek', 'bell':'De westelijke steiger'}
 CHAPTERS = ('Het veerboek', 'De timmerman', 'Het wrak', 'De windpost', 'Het antwoord', 'Aan de kade', 'Weer thuis', 'Na de overtocht')
 CLUES = (
-    'Praat met Sena bij de lantaarns in Haven.',
-    'Vraag Taro bij de werkplaats naar de laatste veerboot.',
+    'Praat met Reijer bij de lantaarns in Haven.',
+    'Vraag Naoufal bij de werkplaats naar de laatste veerboot.',
     'Onderzoek de roeibank in het wrak aan de rivier.',
-    'Breng de blauwe knikker naar Orin bij de windpost.',
+    'Breng de blauwe knikker naar Ruben bij de windpost.',
     'Speel Mira’s sein op de veerbel aan de weststeiger.',
-    'Spreek Sena aan. Zij en Taro wachten bij de veerbel.',
-    'Loop terug naar Taro in Haven voor de laatste bladzijde.',
+    'Spreek Reijer aan. Hij en Naoufal wachten bij de veerbel.',
+    'Loop terug naar Naoufal in Haven voor de laatste bladzijde.',
     'Keer terug naar de weststeiger om de kade te bezoeken.',
 )
 ENTRIES = (
-    'Sena schreef dat de laatste boot leeg was. Nu vraagt ze me die regel te controleren.',
-    'Mira, Taro’s zus, kerfde voor elke passagier een streepje in de roeibank.',
+    'Reijers vader schreef dat de laatste boot leeg was. Nu vraagt Reijer me die regel te controleren.',
+    'Mira, Naoufals zus, kerfde voor elke passagier een streepje in de roeibank.',
     'Onder de bank vond ik zeven kleine kerven en een blauwe knikker met een belletje lucht erin.',
-    'Orin telde zes kinderen. De zevende was Taro. Twee lage slagen en een hoge betekenden dat iedereen aan boord was.',
-    'Op Mira’s sein gaf de rivier één slag terug. Taro herkende het antwoord waar hij als kind op wachtte.',
+    'Ruben was een van de zes kinderen op de oever. De zevende was Naoufal. Twee lage slagen en een hoge betekenden dat iedereen aan boord was.',
+    'Op Mira’s sein gaf de rivier één slag terug. Naoufal herkende het antwoord waar hij als kind op wachtte.',
 )
 PAGES = {
     'sena': (
-        ('sena','Kijk eens naar deze regel. Alle andere letters lopen uit in de regen. Alleen het woord ‘leeg’ staat er nog haarscherp.'),
-        ('sena','Ik heb het de volgende ochtend ingevuld. Taro was acht. Hij vroeg of zijn zus nog iemand aan boord had. Ik kon hem niet aankijken.'),
+        ('sena','Dit veerboek was van mijn vader. Kijk eens naar deze regel. Alle andere letters lopen uit in de regen. Alleen het woord ‘leeg’ staat er nog haarscherp.'),
+        ('sena','Hij heeft het de volgende ochtend ingevuld. Naoufal en ik waren allebei acht. Naoufal vroeg of zijn zus nog iemand aan boord had. Mijn vader kon hem niet aankijken.'),
         ('sena','Hij repareert de boten hier iets verderop. Wil jij hem vragen waar Mira de passagiers telde? Van mij neemt hij dat boek niet aan.'),
     ),
     'taro': (
@@ -54,16 +54,16 @@ PAGES = {
         ('taro','Of ik er zelf onder gekeken heb? Nee. Stel je voor dat er echt geen enkele kerf zit.'),
     ),
     'orin': (
-        ('orin','Die maakte ik voor mijn klas. Bij de overstroming stond ik hier met zes kinderen. Mira duwde ze een voor een mijn kant op. Mijn handen zaten vol.'),
-        ('orin','Toen stak er nog een handje onder haar jas uit. Taro. Hij had mijn knikker zo stevig vast dat er een rondje in zijn handpalm stond.'),
+        ('orin','Die knikker was van mij. Bij de overstroming stond ik hier met vijf andere kinderen. Ik was de oudste. Mira duwde de kleintjes een voor een mijn kant op. Mijn handen zaten vol.'),
+        ('orin','Toen stak er nog een handje onder haar jas uit. Naoufal. Hij had mijn knikker zo stevig vast dat er een rondje in zijn handpalm stond.'),
         ('orin','Twee lage slagen, één hoge. Dat was hun spelletje voor ‘iedereen aan boord’. Vanaf de oever moest hij één keer antwoorden. Die nacht kreeg hij geen geluid uit de natte bel.'),
         ('orin','De bel hangt weer bij de weststeiger. Probeer hun sein eens. Ik zou graag weten of het water nog antwoord geeft.'),
     ),
     'choice': (
-        ('taro','Dat laatste geluid kwam van de overkant. Ik heb hier twintig jaar planken staan zagen. Al die tijd kon ik naar de overkant kijken.'),
-        ('sena','Mira zette jullie af en roeide terug. Ik had de lamp al gedoofd. In het donker hoorde ik haar riemen nog één keer. Daarna heb ik ‘leeg’ opgeschreven.'),
-        ('taro','Geef me je pen, Sena. Zeven mensen kwamen thuis met die boot. Dat moet erin, ook als de rest pijn doet.'),
-        ('sena','Er is nog hout voor één ding. Taro wil naamlichtjes maken voor op het water. Orin wil de nachtveer herstellen, zodat er altijd iemand klaarstaat. Wat maken we?'),
+        ('taro','Dat laatste geluid kwam van de overkant. Ik sta hier al sinds mijn twaalfde planken te zagen. Al die tijd kon ik naar de overkant kijken.'),
+        ('sena','Mira zette jullie af en roeide terug. Mijn vader had de lamp al gedoofd. Ik stond naast hem en hoorde haar riemen nog één keer in het donker. Daarna schreef hij ‘leeg’ op.'),
+        ('taro','Geef me je pen, Reijer. Zeven mensen kwamen thuis met die boot. Dat moet erin, ook als de rest pijn doet.'),
+        ('sena','Er is nog hout voor één ding. Naoufal wil naamlichtjes maken voor op het water. Ruben wil de nachtveer herstellen, zodat er altijd iemand klaarstaat. Wat maken we?'),
     ),
     'home_names': (
         ('taro','Ik heb Mira’s lampje als eerste gemaakt. De bodem is een beetje scheef. Ze zou zeggen dat het daardoor beter bochten neemt.'),

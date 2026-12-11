@@ -362,7 +362,7 @@ void main(){
 # Final filmic presentation. The UI is composited afterward and remains sharp.
 POST='''#version 330
 in vec2 uv;uniform sampler2D scene;uniform sampler2D depth_texture;uniform sampler2D atmosphere;
-uniform vec2 resolution;uniform float strength;uniform float focus;uniform vec4 post_region;uniform float indirect_strength;uniform bool portrait_lens;out vec4 frag;
+uniform vec2 resolution;uniform float strength;uniform float focus;uniform vec4 post_region;uniform float indirect_strength;uniform bool portrait_lens;uniform bool simple_post;out vec4 frag;
 float linearDepth(float d){float z=d*2.-1.;return (2.*.12*550.)/(550.+.12-z*(550.-.12));}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 float luminance(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
@@ -381,6 +381,14 @@ vec3 antialias(vec2 point,vec2 px,vec3 center) {
 void main(){
  vec2 px=1./resolution;vec3 c=texture(scene,uv).rgb;
  c=antialias(uv,px,c);
+ if(simple_post){
+  // Light presets: a cheap highlight glow, no depth of field or contact shading.
+  vec3 glow=max(vec3(0.),c-vec3(1.3))*.25;
+  c+=glow*strength+texture(atmosphere,uv).rgb;
+  c=aces(c*1.04);c=pow(c,vec3(1./2.2));
+  float edge=smoothstep(.9,.25,length((uv*post_region.xy+post_region.zw-.5)*vec2(1.1,.85)));c*=.90+.10*edge;
+  frag=vec4(c,1.);return;
+ }
  float depth=linearDepth(texture(depth_texture,uv).r);float coc=clamp((depth-focus-14.)/90.,0.,1.)*1.7;
  if(portrait_lens)coc=smoothstep(.58,7.,max(0.,depth-focus))*3.4;
  vec3 blurred=c;vec3 bloom=vec3(0.);
@@ -435,6 +443,19 @@ void main(){vec2 q=uv*2.-1.;float a=0.;vec3 c=color;
   a=(1.-smoothstep(.6,1.,r))*.55;c=color*.8+vec3(spec*2.2);
  }else if(mode<3.5){
   a=exp(-q.x*q.x*.7-q.y*q.y*18.)*(1.-smoothstep(.6,1.,abs(q.x)))*.55;c=color*1.5;
- }else{a=exp(-q.x*q.x*30.-q.y*q.y*3.);c=color*3.5;}
+ }else if(mode<4.5){a=exp(-q.x*q.x*30.-q.y*q.y*3.);c=color*3.5;
+ }else if(mode<5.5){
+  // Earth dust: a dense, lumpy puff that keeps the soil colour.
+  float n=fbm(q*2.4+vec2(clock*.25,-clock*.15));a=exp(-dot(q,q)*2.4)*(.40+.60*n)*.75;c=color*(.75+.45*n);
+ }else if(mode<6.5){
+  // Air: a turning ring of wind with an open centre.
+  float r=length(q);float ang=atan(q.y,q.x);
+  float band=exp(-pow((r-.62)*8.,2.));float gusts=.35+.65*max(0.,sin(ang*3.+clock*9.+r*6.));
+  a=band*gusts*.45;c=color*1.25;
+ }else{
+  // Electric glow: a hot core with a flickering blue halo.
+  float r=dot(q,q);float flick=.75+.25*sin(clock*60.+q.x*9.);
+  a=(exp(-r*9.)+exp(-r*2.2)*.45)*flick;c=mix(vec3(.55,.75,1.6),vec3(2.4,2.6,3.),exp(-r*14.));
+ }
  a*=opacity;if(a<.008)discard;frag=vec4(c,a);
 }'''
