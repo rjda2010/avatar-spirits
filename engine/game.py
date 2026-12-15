@@ -20,7 +20,7 @@ from world.moonwake import Moonwake
 from world import crossing, tidesong
 from world.simulation import Simulation
 from world.terrain import archive_distance, biome,height
-from player.progression import bind_key,load_profile,save_profile,new_character,settings,save_json
+from player.progression import bind_key,load_profile,save_profile,new_character,settings,save_json,RESOLUTIONS
 from player.roster import load_roster_state,save_roster,remember,MAX_CHARACTERS
 from multiplayer.client import RoomClient
 from multiplayer.server import RoomServer
@@ -33,17 +33,19 @@ SHAKE_LABELS={'off':'Uit','subtle':'Subtiel','full':'Normaal'}
 
 class Game:
     def __init__(self,smoke=False,quality=None):
-        pygame.mixer.pre_init(22050,-16,2,512,allowedchanges=0);pygame.init();self.settings=settings();self.w,self.h=1280,800
+        pygame.mixer.pre_init(22050,-16,2,512,allowedchanges=0);pygame.init();self.settings=settings()
+        saved_res=self.settings.get('resolution',[1280,800])
+        self.w,self.h=(1280,800) if smoke else (int(saved_res[0]),int(saved_res[1]))
         if quality:self.settings['quality']=quality
         self.settings['quality']=quality_key(self.settings['quality'])
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION,3);pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION,3);pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK,pygame.GL_CONTEXT_PROFILE_CORE)
         pygame.display.gl_set_attribute(pygame.GL_DEPTH_SIZE,24)
         pygame.display.set_caption(TITLE+' · shaping the four nations…')
-        try:pygame.display.set_mode((self.w,self.h),pygame.OPENGL|pygame.DOUBLEBUF,vsync=0 if sys.platform=='darwin' else 1)
-        except pygame.error:pygame.display.set_mode((self.w,self.h),pygame.OPENGL|pygame.DOUBLEBUF)
+        self.smoke=smoke
+        self._open_window(fullscreen=False if smoke else bool(self.settings.get('fullscreen',False)))
         from engine.loading import show_loading
         show_loading(self.w,self.h)
-        self.renderer=Renderer(self.w,self.h,self.settings['quality']);self.camera=Camera();self.camera.yaw=0;self.effects=Effects();self.audio=Audio(self.settings['volume']);self.ui=Interface(self.w,self.h)
+        self.renderer=Renderer(self.w,self.h,self.settings['quality']);self.camera=Camera();self.camera.yaw=0;self.effects=Effects();self.audio=Audio(self.settings['volume']);self.ui=Interface(1280,800)
         self.effects.density=QUALITY_PRESETS[self.settings['quality']]['effects']
         self.moon_scene=MoonwakeScene(self.renderer)
         self.moon_scene.prepare(None,0.)
@@ -53,7 +55,7 @@ class Game:
         self.pending_ending=None
         self.creation_hair=None
         self.ferry_chimes={}
-        self.profile=None;self.notice='';self.notice_time=0
+        self.profile=None;self.notice='';self.notice_time=0;self.net_error=''
         try:self.profile=load_profile()
         except ValueError as e:self.notify(str(e),20)
         self.roster=[];self.roster_unavailable=False;self.creation_return=None;self.pending_switch=None
@@ -74,6 +76,20 @@ class Game:
         from config import VERSION
         pygame.display.set_caption(TITLE+' · '+VERSION)
     def notify(self,text,seconds=5):self.notice=str(text);self.notice_time=seconds
+    def _open_window(self,fullscreen=False):
+        flags=pygame.OPENGL|pygame.DOUBLEBUF|(pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
+        size=(0,0) if fullscreen else (self.w,self.h)
+        try:pygame.display.set_mode(size,flags,vsync=0 if sys.platform=='darwin' else 1)
+        except pygame.error:pygame.display.set_mode(size,flags)
+        self.w,self.h=pygame.display.get_window_size()
+    def apply_display(self):
+        fullscreen=bool(self.settings.get('fullscreen',False))
+        res=self.settings.get('resolution',[1280,800])
+        if not fullscreen:self.w,self.h=int(res[0]),int(res[1])
+        self._open_window(fullscreen=fullscreen)
+        self.renderer.resize(self.w,self.h)
+    def ui_pos(self,pos):
+        return (int(pos[0]*self.ui.w/max(1,self.w)),int(pos[1]*self.ui.h/max(1,self.h)))
     def apply_quality(self):
         self.renderer.set_quality(self.settings['quality'])
         self.effects.density=QUALITY_PRESETS[self.renderer.quality]['effects']
@@ -352,13 +368,18 @@ class Game:
         if enemy:self.focus_id=enemy['id']
         else:self.notify('No spirit within focus range.',1.5)
     def host(self):
+        self.net_error=''
         try:
             self.server=RoomServer().start();code,_=room_code('127.0.0.1',self.server.port,bytes.fromhex(self.server.nonce));self.room_code=self.server.code;self.join(code)
-        except OSError as e:self.notify('Could not host: '+str(e))
+        except OSError as e:self.net_error='Kon geen room starten: '+str(e)
     def join(self,code):
         if not self.profile:
-            self.notify('Create your character before joining a room.')
+            self.notify('Maak eerst een personage voordat je een room binnengaat.')
             return
+        if not code:
+            self.net_error='Plak eerst een volledige roomcode van de host.'
+            return
+        self.net_error=''
         self.client=RoomClient(code,self.profile);self.state='connecting'
         self.predictor.reset();self.predicted=None;self.render_players={}
         if not self.server:self.room_code=code.upper()
@@ -372,9 +393,8 @@ class Game:
 
     def connection_lost(self):
         error=self.client.error
-        self.save();self.disconnect();self.state='menu';self.panel=None;self.dialogue=None
-        self.snapshot=self.preview.snapshot()
-        self.notify(error,12)
+        self.save();self.disconnect();self.state='multiplayer';self.panel=None;self.dialogue=None
+        self.snapshot=self.preview.snapshot();self.net_error=error;self.notice_time=0.
     def command(self,kind,**args):
         cmd={'type':kind,**args}
         if self.client:self.client.send(cmd)
@@ -424,7 +444,7 @@ class Game:
         elif a in ('moon_exit','moon_return') and self.moon:self.command('moon_leave')
         elif a=='play':self.start_solo()
         elif a=='multiplayer':self.state='multiplayer'
-        elif a=='back':self.restore_creation_screen()
+        elif a=='back':self.net_error='';self.restore_creation_screen()
         elif a=='exit':self.running=False
         elif a=='new_character':self.begin_character_creation()
         elif a.startswith('switch:'):self.switch_character(a.split(':',1)[1])
@@ -506,6 +526,19 @@ class Game:
             current=quality_key(self.settings['quality'])
             self.settings['quality']=QUALITY_ORDER[(QUALITY_ORDER.index(current)+1)%len(QUALITY_ORDER)]
             self.apply_quality();save_json(ROOT/'saves'/'settings.json',self.settings)
+        elif a=='shake':
+            order=('off','subtle','full')
+            cur=self.settings.get('shake','subtle')
+            self.settings['shake']=order[(order.index(cur)+1)%len(order)] if cur in order else 'subtle'
+            save_json(ROOT/'saves'/'settings.json',self.settings)
+        elif a=='resolution':
+            cur=tuple(self.settings.get('resolution',[1280,800]))
+            nxt=RESOLUTIONS[(RESOLUTIONS.index(cur)+1)%len(RESOLUTIONS)] if cur in RESOLUTIONS else RESOLUTIONS[1]
+            self.settings['resolution']=list(nxt);self.settings['fullscreen']=False
+            self.apply_display();save_json(ROOT/'saves'/'settings.json',self.settings)
+        elif a=='fullscreen':
+            self.settings['fullscreen']=not bool(self.settings.get('fullscreen',False))
+            self.apply_display();save_json(ROOT/'saves'/'settings.json',self.settings)
         elif a.startswith('bind:'):self.rebinding=a.split(':')[1]
     def controls(self):
         result={}
@@ -548,6 +581,12 @@ class Game:
         controls=self.controls()
         for e in pygame.event.get():
             if e.type==pygame.QUIT:self.running=False
+            elif e.type in (pygame.VIDEORESIZE,pygame.WINDOWSIZECHANGED):
+                nw,nh=pygame.display.get_window_size()
+                if nw>=640 and nh>=400 and (nw,nh)!=(self.w,self.h):
+                    self.w,self.h=nw,nh;self.renderer.resize(self.w,self.h)
+                    if not self.settings.get('fullscreen') and not self.smoke:
+                        self.settings['resolution']=[self.w,self.h]
             elif e.type==pygame.WINDOWFOCUSLOST:
                 self.set_orbit(False);self.command('input',mx=0,mz=0,yaw=self.camera.yaw,block=False,cancel_queued=True)
                 if self.state=='moonwake' and self.moon.phase!='complete':self.moon_paused=True
@@ -625,16 +664,17 @@ class Game:
                                 self.advance_dialogue(answers[1 if e.key==pygame.K_2 else 0])
                     elif self.panel in ('skills','inventory','journal','map') and e.key==controls[self.panel]:self.panel=None
             elif e.type==pygame.MOUSEBUTTONDOWN:
+                pos=self.ui_pos(e.pos)
                 if e.button==1:
-                    if self.state=='play' and self.panel=='place_pin' and MAP_RECT.collidepoint(e.pos):
-                        self.pin_cursor = world_point(e.pos)
+                    if self.state=='play' and self.panel=='place_pin' and MAP_RECT.collidepoint(pos):
+                        self.pin_cursor = world_point(pos)
                         continue
                     if self.state=='moonwake':
-                        action=self.ui.click(e.pos)
+                        action=self.ui.click(pos)
                         if action and action.startswith('moon_'):self.action(action)
                         elif not self.moon_paused:self.command('moon_call')
-                    elif self.state!='play' or self.panel or self.dialogue:self.action(self.ui.click(e.pos))
-                    elif self.room_code and self.ui.click(e.pos)=='panel:room':
+                    elif self.state!='play' or self.panel or self.dialogue:self.action(self.ui.click(pos))
+                    elif self.room_code and self.ui.click(pos)=='panel:room':
                         self.action('panel:room')
                     else:self.command('light')
                 elif e.button==3 and self.player_camera() is not None:
@@ -845,7 +885,8 @@ class Game:
                 error = self.client.error
                 self.disconnect()
                 self.state = 'multiplayer'
-                self.notify(error, 10)
+                self.net_error = error
+                self.notice_time = 0.
                 return
             if self.client.snapshot and self.client.pid:
                 self.pid=self.client.pid;self.snapshot=self.client.snapshot;self.state='play';self.panel=None;self.panel_return='play';self.reset_view(self.current());self.seen_event=self.snapshot['events'][-1]['id'] if self.snapshot['events'] else 0;self.net_generation=-1

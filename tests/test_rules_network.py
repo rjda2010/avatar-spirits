@@ -230,4 +230,136 @@ class PredictionTests(unittest.TestCase):
         self.assertEqual(predictor.update(dict(p),1,{'mx':1,'mz':0},1/30)[:3],(p['x'],p['y'],p['z']))
 
 
+class GroveEncounterAndCombatTests(unittest.TestCase):
+    def setUp(self):
+        self.s=Simulation()
+        for eid,e in self.s.enemies.items():
+            if eid!='grove':e['hp']=0;e['respawn']=1e9
+
+    def tick(self,n=1):
+        for _ in range(n):self.s.step(1/30)
+
+    def test_grove_guardian_telegraph_perfect_dodge_stagger_and_phases(self):
+        p=self.s.add_player('a',new_character('Tester','fire'))
+        g=self.s.enemies['grove']
+        p.update(x=g['x']+2.,z=g['z']+6.)
+        # Wait until the guardian begins a shaped windup.
+        for _ in range(180):
+            self.tick()
+            if g['state']=='windup':break
+        self.assertEqual(g['state'],'windup')
+        self.assertTrue(g['hazards'])
+        self.assertTrue(any(e['kind']=='windup' and e.get('enemy')=='grove' for e in self.s.events))
+        # Advance into the white-hot perfect dodge window and dodge inside the shape.
+        from world.combat import in_perfect_window, imminent_hit
+        for _ in range(120):
+            if in_perfect_window(g):break
+            self.tick()
+        self.assertTrue(imminent_hit(g,p))
+        self.s.command('a',{'type':'dodge'})
+        self.assertGreater(p['counter'],2.)
+        self.assertEqual(p['cooldowns']['heavy'],0.)
+        # Counterstrike interrupts the windup and staggers the guardian.
+        yaw=math.atan2(g['x']-p['x'],g['z']-p['z'])
+        self.s.command('a',{'type':'input','mx':0,'mz':0,'yaw':yaw})
+        self.s.command('a',{'type':'heavy'})
+        self.tick(15)
+        self.assertEqual(g['state'],'stagger')
+        self.assertTrue(g['vulnerable'])
+        self.assertEqual(g['hazards'],[])
+        # Vulnerable window deals 25% more damage.
+        before=g['hp']
+        self.s.hurt_enemy(g,20.,p,'water')
+        self.assertAlmostEqual(before-g['hp'],25.,places=3)
+        # Crossing half health triggers phase 2 cleanly.
+        g['state']='idle';g['vulnerable']=False;g['hp']=g['max_hp']*.52
+        self.s.hurt_enemy(g,40.,p,'water')
+        self.assertEqual(g['phase'],2)
+        self.assertEqual(g['state'],'phase_change')
+
+    def test_elements_differ_and_feedback_events_fire(self):
+        # Fire heavy burns; earth dodge gives brief shield; air dodge is fastest/furthest.
+        from world.combat import DODGE
+        self.assertGreater(DODGE['air']['dash'],DODGE['earth']['dash'])
+        self.assertLess(DODGE['air']['cooldown'],DODGE['earth']['cooldown'])
+        fire=self.s.add_player('f',new_character('F','fire'))
+        earth=self.s.add_player('e',new_character('E','earth'))
+        self.s.spawn_enemy('dummy',0.,6.,'brute')
+        dummy=self.s.enemies['dummy']
+        fire.update(x=0.,z=2.)
+        self.s.command('f',{'type':'input','mx':0,'mz':0,'yaw':0.})
+        self.s.command('f',{'type':'heavy'})
+        self.tick(15)
+        self.assertGreater(dummy.get('burn',0.),0.)
+        hp_after_hit=dummy['hp']
+        self.tick(30)
+        self.assertLess(dummy['hp'],hp_after_hit,'fire burn ticks should continue dealing damage')
+        # Earth dodge braces with brief stone shield; blocking emits a block event.
+        self.s.command('e',{'type':'dodge'})
+        self.assertGreaterEqual(earth['shield'],.4)
+        earth['invuln']=0.;earth['block']=True
+        self.s.damage_player(earth,30.,dummy)
+        self.assertTrue(any(ev['kind']=='block' and ev['element']=='earth' for ev in self.s.events))
+        # Whiffing an area attack while in combat emits a whiff event.
+        fire.update(x=0.,z=2.);fire['cooldowns']['heavy']=0.;fire['energy']=100.
+        self.s.command('f',{'type':'input','mx':0,'mz':0,'yaw':math.pi})
+        self.s.command('f',{'type':'heavy'})
+        self.tick(15)
+        self.assertTrue(any(ev['kind']=='whiff' and ev['element']=='fire' for ev in self.s.events))
+
+    def test_early_xp_pacing_and_first_briefing_once(self):
+        p=self.s.add_player('a',new_character('New','air'))
+        p.update(x=-4.,z=8.)
+        self.s.interact(p)
+        xp_after_first=p['character']['xp']
+        self.assertGreater(xp_after_first,0)
+        self.s.interact(p)
+        self.assertEqual(p['character']['xp'],xp_after_first,'first briefing XP is awarded only once')
+        self.s.spawn_enemy('w',0.,0.,'wisp');self.s.spawn_enemy('b',0.,0.,'brute')
+        p.update(x=0.,z=0.,character={**p['character'],'xp':0,'level':1})
+        self.s.hurt_enemy(self.s.enemies['w'],999.,p,'air');wisp_xp=p['character']['xp']
+        p['character']['xp']=0;p['character']['level']=1
+        self.s.hurt_enemy(self.s.enemies['b'],999.,p,'air');brute_xp=p['character']['xp']
+        self.assertGreater(brute_xp,wisp_xp)
+
+
+class ThreePlayerCoopTests(unittest.TestCase):
+    def test_host_plus_two_clients_move_fight_disconnect_and_rejoin(self):
+        server=RoomServer(host='127.0.0.1',port=0,advertise='127.0.0.1',persist=False).start()
+        host_char=new_character('Host','fire');ally1_char=new_character('Ally1','water');ally2_char=new_character('Ally2','earth')
+        clients=[]
+        try:
+            host=RoomClient(server.code,host_char)
+            c1=RoomClient(server.code,ally1_char)
+            c2=RoomClient(server.code,ally2_char)
+            clients=[host,c1,c2]
+            wait(lambda:all(c.pid and c.snapshot and len(c.snapshot['players'])==3 for c in clients))
+            # All three move together.
+            for idx,c in enumerate(clients):
+                c.send({'type':'input','mx':1. if idx%2==0 else -1.,'mz':0.,'yaw':0.,'seq':1})
+            time.sleep(.25)
+            for c in clients:
+                p=server.sim.players[c.pid]
+                self.assertGreater(abs(p['x']),.5)
+            # Fight a shared spirit together near the spawn point.
+            server.sim.spawn_enemy('coop_spirit',0.,8.,'brute')
+            for c in clients:
+                p=server.sim.players[c.pid];p.update(x=0.,z=4.)
+                c.send({'type':'input','mx':0.,'mz':0.,'yaw':0.,'seq':2})
+                c.send({'type':'light'})
+            wait(lambda:all(any(e['id']=='coop_spirit' and e['hp']<e['max_hp'] for e in c.snapshot['enemies']) for c in clients))
+            # Client 2 disconnects cleanly and reconnects with progress preserved.
+            server.sim.players[c2.pid]['character']['inventory']['relic']=3
+            c2.close()
+            wait(lambda:len(server.sim.players)==2 and all(len(c.snapshot['players'])==2 for c in (host,c1)))
+            c2_again=RoomClient(server.code,ally2_char);clients.append(c2_again)
+            wait(lambda:c2_again.pid and c2_again.snapshot and len(c2_again.snapshot['players'])==3)
+            rejoined=next(p for p in c2_again.snapshot['players'] if p['id']==c2_again.pid)
+            self.assertEqual(rejoined['character']['inventory']['relic'],3)
+        finally:
+            for c in clients:c.close()
+            server.stop()
+        self.assertFalse(server.error)
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

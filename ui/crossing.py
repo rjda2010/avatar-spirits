@@ -46,6 +46,8 @@ def shade(ui,size,vertical,lo,hi):
 
 
 def menu(ui,g):
+    from config import VERSION
+    from engine.renderer import QUALITY_PRESETS, quality_key
     s=ui.surface
     s.fill((*INK,255))
     left=436
@@ -55,37 +57,54 @@ def menu(ui,g):
         art_w=ui.w-x if i==2 else width
         s.blit(portrait(ui,who,(art_w,ui.h)),(x,0))
         if i:pygame.draw.line(s,(24,34,33),(x,0),(x,800),2)
-    s.blit(shade(ui,(ui.w-left,305),True,0,240),(left,495))
-    s.blit(shade(ui,(66,800),False,255,0),(left-1,0))
+    s.blit(shade(ui,(ui.w-left,330),True,0,248),(left,470))
+    s.blit(shade(ui,(76,800),False,255,0),(left-1,0))
     emblem(s,83,66,17,GOLD)
     spaced(ui,'AVATAR',113,44,30,CREAM,5)
     ui.text('Spirits of the Four Nations',113,82,16,MIST,True)
-    spaced(ui,'LANTERN HAVEN',73,147,12,GOLD,3)
-    ui.text('De laatste',67,165,61,CREAM,True)
-    ui.text('overtocht',67,231,61,CREAM,True)
-    ui.wrap('Zeven kerven in het hout. Waarom staat er ‘leeg’ in Reijers veerboek?',73,314,333,17,MIST,1.26)
-    current=story.stage(g.profile or {})
-    label='Speel het hoofdstuk' if current=='sena' else ('Bezoek de kade' if current=='done' else 'Hervat het hoofdstuk')
-    primary(ui,(72,376,308,46),label,'ferry_start')
-    items=(('Continue journey' if g.profile else 'Begin journey','play'),('Multiplayer','multiplayer'),
-           ('Character','character'),('Settings','settings'),('Quit game','exit'))
-    for i,(name,action) in enumerate(items):
-        rect=pygame.Rect(72,434+i*54,308,43)
-        hover=rect.collidepoint(ui.mouse)
-        if hover:pygame.draw.rect(s,SLATE,rect,border_radius=3)
-        ui.text(name,rect.x+9,rect.y+6,21,CREAM if hover or i==0 else MIST,i==0)
-        ui.buttons.append((rect,action,True))
-    pygame.draw.line(s,(96,98,78),(73,729),(378,729))
+    spaced(ui,'AVONTUUR IN DE VIER NATIES',73,138,11,GOLD,3)
+    ui.text('Lantern Haven',71,160,48,CREAM,True)
+    ui.wrap('Verken de vallei, bevrijd de hoeders of speel samen in één gedeelde wereld.',73,225,332,16,MIST,1.34)
+    # Active character card sits right above Play so the player immediately sees who they continue as.
+    ui.panel((72,296,308,96),220)
     if g.profile:
-        ui.text(g.profile['name'],74,745,17,CREAM,True)
-        ui.text(g.profile['element'].upper()+'   ·   LV '+str(g.profile['level']),235,749,12,MIST)
+        el=g.profile['element'];col=ELEMENTS[el]['color']
+        ui.element_icon(el,106,344,17,col)
+        ui.text(g.profile['name'],138,314,22,CREAM,True)
+        ui.text(f'{el.upper()}  ·  LEVEL {g.profile["level"]}',138,346,13,col)
+        slots=f'{len(g.roster)}/4 personages' if g.roster else '1/4 personages'
+        ui.text(slots,138,367,12,MIST)
+    else:
+        ui.text('Geen personage gekozen',92,314,19,CREAM,True)
+        ui.wrap('Kies straks je naam en element om aan je reis te beginnen.',92,344,272,14,MIST,1.3)
+    # Primary Play/Continue button (covers y=456) and prominent Multiplayer button directly below.
+    primary(ui,(72,428,308,52),'Verder spelen' if g.profile else 'Begin avontuur','play')
+    ui.button('Multiplayer  ·  Samen spelen',(72,490,308,46),'multiplayer',True,True)
+    secondary=(('Personages','character',546),('Instellingen','settings',598),('Afsluiten','exit',650))
+    for name,action,y in secondary:
+        ui.button(name,(72,y,308,42),action)
+    pygame.draw.line(s,(96,98,78),(73,722),(378,722))
+    preset=QUALITY_PRESETS[quality_key(g.settings.get('quality','high'))]['label']
+    mode='Volledig' if g.settings.get('fullscreen') else f'{g.w}×{g.h}'
+    ui.text(f'v{VERSION}  ·  {preset}  ·  {mode}',74,738,13,MIST)
     for i,(who,tag) in enumerate((('sena','HOEDER'),('taro','TIMMERMAN'),('orin','ARCHIVARIS'))):
         x=left+i*width+27
-        spaced(ui,tag,x,615,11,GOLD,2)
-        ui.text(story.NAMES[who],x-1,636,36,CREAM,True)
-    ui.button(beacon.TITLE,(458,729,224,43),'beacon_start')
-    ui.button(lanterns.TITLE,(698,729,224,43),'lantern_start')
-    ui.button(tidesong.TITLE,(939,729,294,43),'moon_start')
+        spaced(ui,tag,x,585,11,GOLD,2)
+        ui.text(story.NAMES[who],x-1,606,34,CREAM,True)
+    spaced(ui,'SPEELBARE HOOFDSTUKKEN',458,690,11,GOLD,2)
+    chapters=(
+        ('De laatste overtocht','ferry_start',458,218,True),
+        (beacon.TITLE,'beacon_start',688,168,False),
+        (lanterns.TITLE,'lantern_start',868,168,False),
+        ('Moonwake','moon_start',1048,192,False),
+    )
+    for title,action,x,w,accent in chapters:
+        r=pygame.Rect(x,718,w,44);hover=r.collidepoint(ui.mouse)
+        bg=(56,81,78,245) if hover else ((58,60,44,235) if accent else (19,38,44,230))
+        pygame.draw.rect(s,bg,r,border_radius=7)
+        pygame.draw.rect(s,(*GOLD,190) if hover or accent else (112,144,144,115),r,1,border_radius=7)
+        ui.text(title,r.centerx,r.centery-10,16,GOLD if accent else CREAM,center=True)
+        ui.buttons.append((r,action,True))
 
 
 def scene(ui,g,p):

@@ -61,12 +61,18 @@ def bind_key(controls, action, key):
     controls[action] = key
 
 
+RESOLUTIONS=((1024,640),(1280,800),(1440,900),(1600,900),(1920,1080))
+
+
 def settings():
-    current={'volume':.4,'sensitivity':.005,'quality':'high','fullscreen':False,'shake':'subtle'}
+    current={'volume':.4,'sensitivity':.005,'quality':'high','fullscreen':False,'resolution':[1280,800],'shake':'subtle'}
     try:current.update(json.loads((SAVE_DIR/'settings.json').read_text()))
     except (OSError,ValueError):pass
     if current.get('shake') not in ('off','subtle','full'):current['shake']='subtle'
     if not isinstance(current.get('fullscreen'),bool):current['fullscreen']=False
+    res=current.get('resolution')
+    if not (isinstance(res,list) and len(res)==2 and all(type(v) is int and 640<=v<=7680 for v in res)):
+        current['resolution']=[1280,800]
     saved=current.get('controls',{})
     controls=DEFAULT_CONTROLS.copy()
     if isinstance(saved,dict):

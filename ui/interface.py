@@ -17,14 +17,21 @@ INK=(231,235,222);MUTED=(163,188,185);GOLD=(224,192,121);DARK=(12,28,34,235)
 class Interface:
     def __init__(self,w=1280,h=800):
         self.w=w;self.h=h;self.surface=pygame.Surface((w,h),pygame.SRCALPHA);self.buttons=[];self.fonts={};self.mouse=(0,0)
-        self.atlas_terrain=None
+        self.atlas_terrain=None;self._text_cache={}
     def font(self,size,serif=False):
         key=(size,serif)
         if key not in self.fonts:self.fonts[key]=pygame.font.SysFont('Georgia' if serif else 'Helvetica Neue,Arial',size)
         return self.fonts[key]
-    def text(self,text,x,y,size=18,color=INK,serif=False,center=False):
-        f=self.font(size,serif);im=f.render(str(text),True,color);r=im.get_rect();r.topleft=(int(x),int(y))
+    def text(self,text,x,y,size=18,color=INK,serif=False,center=False,right=False):
+        s=str(text);key=(size,serif,s,tuple(color))
+        im=self._text_cache.get(key)
+        if im is None:
+            if len(self._text_cache)>600:self._text_cache.clear()
+            im=self.font(size,serif).render(s,True,color)
+            self._text_cache[key]=im
+        r=im.get_rect();r.topleft=(int(x),int(y))
         if center:r.midtop=(int(x),int(y))
+        elif right:r.topright=(int(x),int(y))
         self.surface.blit(im,r);return r
     def wrap(self,text,x,y,width,size=18,color=MUTED,leading=1.45):
         words=text.split();line='';f=self.font(size)
@@ -55,7 +62,7 @@ class Interface:
         if sub:self.text(sub,80,174,18,MUTED)
     def overlay(self):self.surface.fill((5,17,23,175))
     def draw(self,g,snap,p):
-        self.surface.fill((0,0,0,0));self.buttons=[];self.mouse=pygame.mouse.get_pos()
+        self.surface.fill((0,0,0,0));self.buttons=[];self.mouse=g.ui_pos(pygame.mouse.get_pos()) if hasattr(g,'ui_pos') else pygame.mouse.get_pos()
         if g.state=='menu':self.menu(g)
         elif g.state=='moonwake':moonwake.chapter(self,g)
         elif g.state=='create':self.creation(g)
@@ -84,12 +91,21 @@ class Interface:
                     self.page(g,p,snap,choices,selected)
                 elif g.chapter_banner:self.chapter_title(g)
         if g.notice and g.notice_time>0:
+            max_w=680 if (g.state=='play' and not g.panel and not g.dialogue) else 620
+            words=str(g.notice).split();lines=[];line='';f=self.font(16)
+            for word in words:
+                nxt=(line+' '+word).strip()
+                if f.size(nxt)[0]>max_w-44 and line:lines.append(line);line=word
+                else:line=nxt
+            if line:lines.append(line)
+            w=min(max_w,max(f.size(l)[0] for l in lines)+48) if lines else 200
+            h=20+len(lines)*22
             if g.state=='play' and not g.panel and not g.dialogue:
-                # In the world, notices are a toast above the action bar instead of covering the compass.
-                w=min(760,self.font(17).size(g.notice)[0]+60);r=pygame.Rect(0,0,w,42);r.midbottom=(640,540)
-                self.panel(r,232);self.text(g.notice,640,r.y+11,17,GOLD,center=True)
+                r=pygame.Rect(0,0,w,h);r.midbottom=(640,540)
             else:
-                self.panel((330,15,620,52),240);self.text(g.notice,640,29,17,GOLD,center=True)
+                r=pygame.Rect(0,0,w,h);r.midtop=(640,15)
+            self.panel(r,236)
+            for idx,l in enumerate(lines):self.text(l,640,r.y+10+idx*22,16,GOLD,center=True)
         if getattr(g,'debug',False):self.text(f'{g.fps:.0f} FPS  ·  v{VERSION}',self.w-125,self.h-22,12,MUTED,center=False).right # draw again aligned below
         return self.surface
     def menu(self,g):
@@ -103,16 +119,25 @@ class Interface:
         else:
             for i in range(3):pygame.draw.arc(self.surface,color,(x-s+i*4,y-s+i*4,2*s-i*8,2*s-i*8),0,math.pi*1.6,2)
     def multiplayer(self,g):
-        self.overlay();self.title('Shared journey','Walk the world together','Create a room for up to four players, or paste a friend’s room code.')
-        self.panel((80,253,525,362));self.text('Host a spirit world',110,283,30,INK,True);self.wrap('Your computer runs the authoritative world. Everyone shares enemies, restored shrines, and story progress.',110,340,455,19);self.button('Create room',(110,520,465,52),'host',bool(g.profile),True)
-        self.panel((631,253,569,362));self.text('Join your friends',661,283,30,INK,True);self.text('ROOM CODE',661,353,13,GOLD);self.panel((661,383,509,57));self.text(g.code_input or 'Paste room code here',678,401,21,INK if g.code_input else MUTED);self.button('Join room',(661,520,509,52),'join',bool(g.profile),True)
-        self.wrap('Room codes connect directly on a LAN or reachable IPv4 network. For internet play use a shared VPN, or forward TCP port 47652 on the host.',80,645,1100,17)
-        if not g.profile:self.text('Create your character with Begin journey before entering multiplayer.',80,704,18,GOLD)
-        self.button('Back',(80,744,200,38),'back')
+        self.overlay();self.title('Samen spelen','Deel één wereld','Maak een room voor maximaal 4 spelers of plak de roomcode van een vriend.')
+        top=236
+        if getattr(g,'net_error',''):
+            self.panel((80,214,1120,70),240)
+            pygame.draw.rect(self.surface,(230,115,115,210),(80,214,1120,70),1,border_radius=12)
+            self.text('VERBINDING MISLUKT',104,224,12,(244,148,148))
+            self.wrap(g.net_error,104,242,1070,15,INK,1.3)
+            top=298
+        h=330 if top==298 else 362
+        self.panel((80,top,525,h));self.text('Host een wereld',110,top+28,30,INK,True);self.wrap('Jouw computer draait de wereld. Iedereen deelt vijanden, heiligdommen, schatten en verhaalvoortgang.',110,top+82,455,18);self.button('Maak room',(110,top+h-82,465,52),'host',bool(g.profile),True)
+        self.panel((631,top,569,h));self.text('Meedoen met vrienden',661,top+28,30,INK,True);self.text('ROOMCODE',661,top+94,13,GOLD);self.panel((661,top+122,509,57));self.text(g.code_input or 'Plak roomcode (Cmd/Ctrl+V)',678,top+140,21,INK if g.code_input else MUTED);self.button('Deelnemen',(661,top+h-82,509,52),'join',bool(g.profile),True)
+        self.wrap('Op hetzelfde wifi-netwerk werkt de code direct. Via internet gebruik je een gedeelde VPN of port-forwarding op TCP 47652.',80,648,1100,16)
+        if not g.profile:self.text('Maak eerst een personage via Begin avontuur voordat je multiplayer start.',80,698,17,GOLD)
+        self.button('Terug',(80,740,200,40),'back')
     def hud(self,g,s,p,objective):
         """In-world HUD. Fights show health, cooldowns and the goal; hints appear when they are useful."""
         c=p['character'];el=c['element'];color=ELEMENTS[el]['color'];controls=g.settings['controls']
-        fighting=any(e['hp']>0 and math.hypot(e['x']-p['x'],e['z']-p['z'])<26 and (e['id']!='rift' or len(s['quest']['seals'])>=3)
+        fighting=any(e['hp']>0 and (e['id']!='rift' or len(s['quest']['seals'])>=3)
+                     and (math.hypot(e['x']-p['x'],e['z']-p['z'])<18 or (e['state']!='idle' and math.hypot(e['x']-p['x'],e['z']-p['z'])<30))
                      for e in s['enemies'])
         self.vitals(p,c,el,color,controls)
         self.objective_card(g,p,objective,compact=fighting)
@@ -120,8 +145,10 @@ class Interface:
         self.compass(g.camera.yaw,p,objective)
         in_archive=archive_distance(p['x'],p['z'])<33
         zone=ARCHIVE['name'] if in_archive else next((lm['name'] for lm in LANDMARKS if math.hypot(p['x']-lm['x'],p['z']-lm['z'])<23),{'earth':'Jadeheart Wilds','fire':'The Ashen Reach','water':'Mirrorwater Tundra','air':'The High Sanctuaries'}[biome(p['x'],p['z'])])
-        self.text(zone,640,61,19,INK,True,True)
-        boss=None
+        zw=self.font(18,True).size(zone)[0]+30
+        pygame.draw.rect(self.surface,(10,24,30,155),(640-zw//2,59,zw,28),border_radius=14)
+        self.text(zone,640,62,18,INK,True,True)
+        boss=None;focused_id=getattr(g,'focus_id',None)
         for enemy in s['enemies']:
             if enemy['hp']<=0:continue
             if enemy['id']==KEEPER_ID:
@@ -133,7 +160,8 @@ class Interface:
             if big and d<30 and (enemy['id']!='rift' or len(s['quest']['seals'])>=3):boss=boss or enemy
             pos=g.camera.project(enemy['x'],height(enemy['x'],enemy['z'])+(6.9 if big else 3.1),enemy['z'],1280,800)
             if pos and not big:
-                x,y=pos;self.bar(x-32,y,65,5,enemy['hp']/enemy['max_hp'],(210,116,186))
+                x,y=pos;is_focus=enemy['id']==focused_id;w=86 if is_focus else 65
+                self.bar(x-w/2,y,w,6 if is_focus else 5,enemy['hp']/enemy['max_hp'],GOLD if is_focus else (210,116,186))
                 if enemy['state']=='windup':
                     hot=in_perfect_window(enemy)
                     pygame.draw.polygon(self.surface,(255,246,220) if hot else (255,138,52),[(x,y-17),(x+6,y-9),(x,y-1),(x-6,y-9)])
@@ -207,7 +235,7 @@ class Interface:
         hp_color=(236,92,92) if low else (211,102,101)
         self.bar(47,96,266,11,frac,hp_color)
         if low and p['hp']>0:pygame.draw.rect(self.surface,(255,120,120),(45,94,270,15),1,border_radius=8)
-        self.text(f'{int(p["hp"])} / {max_hp(c)}',313,77,13,INK if not low else (255,170,170)).midright
+        self.text(f'{int(p["hp"])} / {max_hp(c)}',313,77,13,INK if not low else (255,170,170),right=True)
         self.bar(47,113,266,5,p['energy']/100,(126,210,186))
         self.bar(47,124,266,3,c['xp']/needed(c['level']),GOLD)
         if c['points']>0:
@@ -246,19 +274,21 @@ class Interface:
         self.text(text,x,y,13,color)
 
     def control_hints(self,g,p,c,controls,fighting):
-        """Show controls while they are new or when F1 is held, instead of a permanent wall of text."""
+        """Show controls while they are new (outside combat) or whenever F1 is held."""
         held=pygame.key.get_pressed()[pygame.K_F1] if pygame.get_init() else False
-        early=c['level']<=2 and g.elapsed<240
+        early=c['level']<=2 and g.elapsed<180 and not fighting
         if held or early:
             move=key_labels(controls,'forward','left','backward','right')
-            look=key_labels(controls,'look_left','look_right','look_up','look_down')
-            lines=[(f'{move} lopen    {look} of rechtermuis: camera',INK),
-                   (f'{controls["interact"].upper()} gebruiken  ·  {controls["block"].upper()} blokkeren  ·  {controls["jump"].upper()} springen  ·  {controls["focus"].upper()} richten',INK),
-                   (f"{controls['skills'].upper()} skills  {controls['inventory'].upper()} tas  {controls['journal'].upper()} dagboek  {controls['map'].upper()} kaart  ·  H drankje  ·  Esc menu",MUTED)]
-            self.panel((22,628,362,94 if held else 94),150)
-            for i,(line,col) in enumerate(lines):self.text(line,34,638+i*27,13,col)
+            lines=[
+                (f'{move} lopen · Pijltjes/rechtermuis: camera',INK),
+                (f'{controls["interact"].upper()} actie · {controls["block"].upper()} blok · {controls["jump"].upper()} spring · {controls["focus"].upper()} focus',INK),
+                (f"{controls['skills'].upper()} skills · {controls['inventory'].upper()} tas · {controls['journal'].upper()} dagboek · {controls['map'].upper()} kaart · H drank",MUTED),
+            ]
+            w=max(self.font(12).size(t)[0] for t,_ in lines)+24
+            self.panel((22,672,max(310,min(364,w)),88),180)
+            for i,(line,col) in enumerate(lines):self.text(line,34,682+i*25,12,col)
         else:
-            self.hint('F1  besturing',29,752)
+            self.hint('F1 besturing · Esc menu',29,752)
 
     def interaction_prompt(self,s,p,controls):
         """Tell the player what the interact key will do right here, mirroring the simulation's order."""
@@ -576,17 +606,27 @@ class Interface:
             self.button('Travel to launch',(942,y+34,201,43),'flight_travel:'+course.key)
         self.button('Back to atlas',(90,658,221,42),'panel:map')
     def settings_page(self,g):
-        st=g.settings;self.title('Make yourself at home','Settings','Changes save automatically. Click a control, then press its new key.')
-        self.text('SOUND & CAMERA',90,237,15,GOLD);self.text(f'Volume   {int(st["volume"]*100)}%',90,278,21)
-        self.button('−',(325,273,48,40),'volume:-');self.button('+',(385,273,48,40),'volume:+')
-        self.text(f'Mouse sensitivity   {st["sensitivity"]:.3f}',90,349,20);self.button('−',(426,345,48,40),'sensitivity:-');self.button('+',(486,345,48,40),'sensitivity:+')
         from engine.renderer import QUALITY_PRESETS,QUALITY_DESCRIPTIONS,quality_key
+        from engine.game import SHAKE_LABELS
+        st=g.settings;self.title('Instellingen','Beeld, geluid & besturing','Wijzigingen worden direct opgeslagen. Klik op een toets om deze opnieuw toe te wijzen.')
+        self.text('GELUID & CAMERA',90,224,14,GOLD)
+        self.text(f'Volume   {int(st["volume"]*100)}%',90,256,19)
+        self.button('−',(335,250,46,36),'volume:-');self.button('+',(391,250,46,36),'volume:+')
+        self.text(f'Muisgevoeligheid   {st["sensitivity"]:.3f}',90,304,19)
+        self.button('−',(385,298,46,36),'sensitivity:-');self.button('+',(441,298,46,36),'sensitivity:+')
+        shake_label=SHAKE_LABELS.get(st.get('shake','subtle'),'Subtiel')
+        self.text('Schermtrilling',90,352,19)
+        self.button(shake_label,(305,346,182,36),'shake')
+        self.text('SCHERM & RESOLUTIE',90,408,14,GOLD)
+        res=st.get('resolution',[1280,800])
+        self.button(f'Venster  ·  {res[0]}×{res[1]}',(90,434,250,40),'resolution')
+        self.button('Volledig scherm' if st.get('fullscreen') else 'Venstermodus',(352,434,188,40),'fullscreen',accent=bool(st.get('fullscreen')))
         level=quality_key(st['quality']);preset=QUALITY_PRESETS[level]
-        self.text('GRAFISCHE KWALITEIT · klik om te wisselen',90,438,15,GOLD)
-        self.button(f'{preset["label"]}   ·   {int(preset["scale"]*100)}% resolutie',(90,476,440,45),'quality',accent=True)
-        self.wrap(QUALITY_DESCRIPTIONS[level]+(f'  Nu {g.fps:.0f} FPS.' if g.fps>1 else '')+' Druk F3 voor de FPS-teller.',90,540,445,18)
-        self.text('CONTROLS · '+('Press any key…' if g.rebinding else 'click to remap'),632,237,15,GOLD)
+        self.text('GRAFISCHE KWALITEIT · klik om te wisselen',90,496,14,GOLD)
+        self.button(f'{preset["label"]}   ·   {int(preset["scale"]*100)}% 3D-schaal',(90,522,450,44),'quality',accent=True)
+        self.wrap(QUALITY_DESCRIPTIONS[level]+(f'  Nu {g.fps:.0f} FPS.' if g.fps>1 else '')+' Druk F3 voor de FPS-teller.',90,578,455,15)
+        self.text('BESTURING · '+('Druk een toets…' if g.rebinding else 'klik om te wijzigen'),632,224,14,GOLD)
         for i,(action,key) in enumerate(st['controls'].items()):
-            col,row=divmod(i,10);x=632+col*278;y=277+row*40
+            col,row=divmod(i,10);x=632+col*278;y=260+row*41
             self.text(action.replace('_',' ').title(),x,y+6,15,MUTED)
             self.button('…' if g.rebinding==action else key_labels(st['controls'],action),(x+111,y,143,33),'bind:'+action)

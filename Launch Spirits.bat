@@ -11,7 +11,9 @@ exit /b 1
 if exist ".venv\Scripts\python.exe" goto dependencies
 py -3.13 -m venv .venv && goto dependencies
 py -3.12 -m venv .venv && goto dependencies
-echo Installeer Python 3.13 of 3.12 met de Windows Python Launcher en probeer opnieuw.
+py -3.11 -m venv .venv && goto dependencies
+python -m venv .venv && goto dependencies
+echo Installeer Python 3.11, 3.12 of 3.13 met de Windows Python Launcher en probeer opnieuw.
 pause
 exit /b 1
 

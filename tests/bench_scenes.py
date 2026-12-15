@@ -17,6 +17,7 @@ from world.terrain import height
 # Same spot, same lens, same clock for every run (before and after).
 SCENES = (
     ('haven', (2., 1.), math.radians(200), .30, 10.5),
+    ('village', (0., 2.), .14, .24, 9.8),
     ('grove', (-58., 62.), math.radians(225), .26, 11.5),
 )
 
@@ -52,7 +53,8 @@ def main():
                     g.snapshot = g.sim.snapshot()
                     g.camera.reset(p); g.camera.yaw = yaw; g.camera.pitch = pitch; g.camera.distance = dist
                     g.camera.boom_distance = g.camera.clear_distance = dist
-                    cpu, full = [], []
+                    cpu, full, gpu = [], [], []
+                    query = g.renderer.ctx.query(time=True)
                     for i in range(frames + 20):
                         pygame.event.pump()
                         t = 12.0 + i / 60
@@ -60,13 +62,14 @@ def main():
                         ui = g.ui.draw(g, g.snapshot, p)
                         draw = {**g.snapshot, 'players': [dict(p)]}
                         start = time.perf_counter()
-                        g.renderer.render(draw, g.camera, g.effects, ui, t, 1 / 60, viewer_id='local')
+                        with query:
+                            g.renderer.render(draw, g.camera, g.effects, ui, t, 1 / 60, viewer_id='local')
                         mid = time.perf_counter()
                         g.renderer.ctx.finish()
                         end = time.perf_counter()
                         pygame.display.flip()
                         if i >= 20:
-                            cpu.append(mid - start); full.append(end - start)
+                            cpu.append(mid - start); full.append(end - start); gpu.append(query.elapsed / 1e6)
                     # Fixed-clock still for before/after comparison.
                     g.camera.update(p, 1 / 60, g.w / g.h, 12.0)
                     ui = g.ui.draw(g, g.snapshot, p)
@@ -74,6 +77,7 @@ def main():
                     g.renderer.screenshot(out / f'{name}-{quality}.png')
                     key = f'{name}/{quality}'
                     results[key] = {'cpu_ms': round(statistics.median(cpu) * 1000, 2),
+                                    'gpu_ms': round(statistics.median(gpu), 2),
                                     'frame_ms': round(statistics.median(full) * 1000, 2),
                                     'p95_ms': round(sorted(full)[int(len(full) * .95)] * 1000, 2)}
                     print(key, results[key], flush=True)

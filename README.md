@@ -9,14 +9,14 @@ On this Mac, double-click **Launch Spirits.command**. Dependencies are already i
 On another computer, install Python **3.11 or newer**, then:
 
 ```sh
-cd avatar_game
+cd avatar-spirits
 python3 -m venv .venv
 source .venv/bin/activate              # Windows: .venv\Scripts\activate
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Settings offers four graphics quality presets (Hoog, Middel, Laag, Zeer laag); click the button to cycle. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
+Windows users can also double-click **Launch Spirits.bat** (or **Launch Spirits.exe**). Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A resizable 1280×800 game window opens by default; **Instellingen** lets you switch window resolution, toggle fullscreen, adjust screen shake, and cycle four graphics quality presets (Hoog, Middel, Laag, Zeer laag). Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
 
 ## Het mistbaken
 
@@ -97,7 +97,7 @@ The desktop movement and horizontal orbit follow Roblox Classic. This game uses 
 
 **Combat tip:** attacks aim along the camera heading. Hold right mouse to turn toward a spirit, fire from a distance, and dodge out of the glowing ground circles before they resolve. Half-health guardians add secondary hazards. Blocking and elemental wards mitigate damage; falling returns you to Haven without losing progress.
 
-Focus keeps a spirit in view while you strafe. Turning the camera with the arrows or right-dragging releases focus. Dodge inside an attack's marked area in its last 0.23 seconds to open a 2.7-second counter window. Your next heavy art is ready immediately, costs no energy and deals 65% extra damage. This works for all four elements and the Bellkeeper's shaped attacks.
+Focus keeps a spirit in view while you strafe. Turning the camera with the arrows or right-dragging releases focus. Dodge inside an attack's marked area in its last 0.32 seconds (when the danger zone flashes white) to open a 2.7-second counter window. Your next heavy art is ready immediately, costs no energy and deals 65% extra damage — and staggers the Whispering Grove guardian out of its windup. This works for all four elements and shaped boss attacks.
 
 ## Four arts
 
@@ -114,7 +114,7 @@ These are deliberately compact skill trees: three ranks in each branch, with the
 
 ## Multiplayer
 
-Create your character first. Choose **Multiplayer → Create room**. Share the code shown in **P → Room & companions**, or copy it with the button. Friends select **Multiplayer → Join room** and paste it (Cmd/Ctrl+V).
+Create your character first. Choose **Multiplayer · Samen spelen → Maak room**. Share the code shown in **P → Room & companions**, or copy it with the button. Friends select **Multiplayer · Samen spelen → Deelnemen** and paste it (Cmd/Ctrl+V).
 
 - The host runs a 30 Hz authoritative simulation; snapshots arrive at 20 Hz, with smoothed player presentation.
 - Up to **four players**, including the host. Everyone sees movement, element, HP, attacks, enemies, boss phases, and shared quest state.
