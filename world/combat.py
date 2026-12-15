@@ -8,6 +8,19 @@ NOVA_INNER_RADIUS = 8.
 NOVA_OUTER_RADIUS = 13.
 LIGHT_BUFFER_SECONDS = .15
 COMBO_WINDOW = 1.3
+# Dodging inside a danger area during its last PERFECT_WINDOW seconds opens a counter.
+# 0.32 s (was 0.23) leaves room for reaction time and a 20 Hz snapshot in co-op.
+PERFECT_WINDOW = .32
+DODGE_BUFFER_SECONDS = .18
+BURN_SECONDS = 3.
+# Each element dodges differently: air glides furthest and recovers fastest,
+# earth rolls short but braces behind a brief stone guard.
+DODGE = {
+    'fire': {'dash': .23, 'cooldown': .75},
+    'water': {'dash': .25, 'cooldown': .75},
+    'earth': {'dash': .18, 'cooldown': .85},
+    'air': {'dash': .30, 'cooldown': .60},
+}
 
 
 def combo_stage(player, now):
@@ -35,16 +48,36 @@ def impact_radius(enemy):
     return 6.5 if enemy['kind'] in ('boss','final') else (3. if enemy['kind']=='wisp' else 2.8)
 
 
+def danger_shapes(enemy):
+    """Every area an enemy's current windup will hit, in one shape vocabulary.
+
+    Damage, the perfect-dodge check and the ground warnings all read this, so
+    what the player sees is exactly what can hurt them.
+    """
+    if enemy['hp']<=0 or enemy['state']!='windup':
+        return []
+    if enemy['id']==KEEPER_ID or enemy.get('shaped'):
+        return list(enemy['hazards'])
+    shapes=[{'shape':'circle','x':enemy['attack_x'],'z':enemy['attack_z'],'r':impact_radius(enemy)}]
+    shapes+=[{'shape':'circle','x':h['x'],'z':h['z'],'r':h['r']} for h in enemy.get('hazards',())]
+    if enemy['kind'] in ('boss','final') and enemy['phase']==2:
+        shapes.append({'shape':'ring','x':enemy['x'],'z':enemy['z'],'r':NOVA_OUTER_RADIUS,'inner':NOVA_INNER_RADIUS})
+    return shapes
+
+
+def windup_progress(enemy):
+    total=enemy.get('windup') if (enemy['id']==KEEPER_ID or enemy.get('shaped')) else windup_duration(enemy)
+    return max(0.,min(1.,1.-enemy['timer']/max(.01,total or 1.)))
+
+
+def in_perfect_window(enemy):
+    return enemy['hp']>0 and enemy['state']=='windup' and 0.<enemy['timer']<=PERFECT_WINDOW
+
+
 def imminent_hit(enemy, player):
-    if enemy['hp']<=0 or enemy['state']!='windup' or not 0.<enemy['timer']<=.23:
+    if not in_perfect_window(enemy):
         return False
     x,z=player['x'],player['z']
-    if enemy['id']==KEEPER_ID:
-        return (math.dist((x,z),ARCHIVE_ARENA)<24.
-                and any(inside_hazard(x,z,h) for h in enemy['hazards']))
-    if math.hypot(x-enemy['attack_x'],z-enemy['attack_z'])<impact_radius(enemy):
-        return True
-    if any(math.hypot(x-h['x'],z-h['z'])<h['r'] for h in enemy['hazards']):
-        return True
-    return (enemy['kind'] in ('boss','final') and enemy['phase']==2
-            and NOVA_INNER_RADIUS < math.hypot(enemy['x']-x,enemy['z']-z) < NOVA_OUTER_RADIUS)
+    if enemy['id']==KEEPER_ID and math.dist((x,z),ARCHIVE_ARENA)>=24.:
+        return False
+    return any(inside_hazard(x,z,h) for h in danger_shapes(enemy))

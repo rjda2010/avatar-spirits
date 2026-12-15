@@ -62,9 +62,11 @@ def bind_key(controls, action, key):
 
 
 def settings():
-    current={'volume':.4,'sensitivity':.005,'quality':'high','fullscreen':False}
+    current={'volume':.4,'sensitivity':.005,'quality':'high','fullscreen':False,'shake':'subtle'}
     try:current.update(json.loads((SAVE_DIR/'settings.json').read_text()))
     except (OSError,ValueError):pass
+    if current.get('shake') not in ('off','subtle','full'):current['shake']='subtle'
+    if not isinstance(current.get('fullscreen'),bool):current['fullscreen']=False
     saved=current.get('controls',{})
     controls=DEFAULT_CONTROLS.copy()
     if isinstance(saved,dict):
@@ -98,6 +100,8 @@ def validate_profile(profile):
     if not isinstance(profile['skills'],dict) or any(type(profile['skills'].get(b)) is not int or not 0<=profile['skills'][b]<=3 for b in BRANCHES):raise ValueError('Invalid skill tree')
     if not isinstance(profile['inventory'],dict) or any(type(profile['inventory'].get(k)) is not int or not 0<=profile['inventory'][k]<=10000000 for k in ('tonic','essence','relic')):raise ValueError('Invalid inventory')
     if any(not isinstance(profile[k],list) or not all(isinstance(v,str) for v in profile[k]) for k in ('discovered','lore')):raise ValueError('Invalid discovery journal')
+    milestones=profile.get('milestones',[])
+    if not isinstance(milestones,list) or len(milestones)>64 or not all(isinstance(v,str) and len(v)<=32 for v in milestones):raise ValueError('Invalid milestones')
     if not valid_records(profile.get('sky_records',{})):raise ValueError('Invalid Sky Trails records')
     if not valid_best(profile.get('moonwake_best',0)):raise ValueError('Invalid Moonwake record')
     if 'crossing' in profile and not valid_crossing(profile['crossing']):raise ValueError('Invalid ferry journal')

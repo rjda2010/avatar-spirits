@@ -3,8 +3,9 @@ import numpy as np
 import moderngl
 import pygame
 from config import ELEMENTS,ROOT
-from world.archive import KEEPER_ID, can_wear_mantle
-from world.combat import NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS, impact_radius, windup_duration
+from world.archive import KEEPER_ID, can_wear_mantle, inside_hazard
+from world.combat import NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS, impact_radius, windup_duration, danger_shapes, windup_progress, in_perfect_window
+from world.grove import GUARDIAN_ID
 from world.flight import COURSES, GATE_RADIUS, UPDRAFTS
 from world.terrain import height,biome,PROPS,LANDMARKS,ATLAS_LANDMARKS,ARCHIVE,ARCHIVE_BELLS,ARCHIVE_CACHE,ARCHIVE_LEVEL,archive_distance,ferry_channel
 from effects.sprites import SpriteRenderer
@@ -650,47 +651,112 @@ class Renderer:
         if enemy['state']=='phase_change':
             part('flat_ring',0,.15,0,(4.4,.16,4.4),glow,.91)
 
-    def nova_warning(self, enemy, progress):
-        # Two dotted boundaries follow the hillside. A third row sweeps toward the outer edge.
-        center_x, center_z = enemy['x'], enemy['z']
-        sweep = NOVA_INNER_RADIUS + (NOVA_OUTER_RADIUS - NOVA_INNER_RADIUS) * progress
-        for radius, color in ((NOVA_INNER_RADIUS, (.94, .36, .51)),
-                              (NOVA_OUTER_RADIUS, (.94, .36, .51)), (sweep, (1., .64, .37))):
-            for index in range(36):
-                angle = math.tau * index / 36
-                x = center_x + math.sin(angle) * radius
-                z = center_z + math.cos(angle) * radius
-                floor = standing_height(x, z, height(x, z))
-                self.add('cube', (x, floor + .15, z), (radius * .058, .055, .075),
-                         color, angle, glow=.9)
+    def threat_marker(self,e,x,y,z,t,s):
+        """A glowing diamond over an attacking spirit; it turns white-hot when it is time to dodge."""
+        hot=in_perfect_window(e)
+        k=.9 if e['kind'] in ('boss','final') else .62
+        pulse=1.+(.22*math.sin(t*26.) if hot else .08*math.sin(t*8.))
+        color=(1.,.97,.86) if hot else (1.,.50,.12)
+        self.add('sphere',(x,y+.12*math.sin(t*5.),z),(.15*k*pulse,.36*k*pulse,.15*k*pulse),color,glow=1.)
+        self.add('ring',(x,y,z),(.42*k,.42*k,.42*k),color,t*3.,glow=.9,pitch=math.pi/2)
 
-    def archive_warnings(self,hazards,progress):
-        if not hazards:return
-        color=(1.,.39,.15)
-        opacity=.10+.29*progress
-        for hazard in hazards:
-            x,z=hazard['x'],hazard['z']
-            y=max(height(x,z),ARCHIVE_LEVEL)+.085
-            if hazard['shape']=='lane':
-                angle,width,length=hazard['angle'],hazard['width'],hazard['length']
-                cs,sn=math.cos(angle),math.sin(angle)
-                self.add('cube',(x,y,z),(width,.01,length),color,angle,glow=.32,alpha=opacity)
-                for side in (-1,1):
-                    self.add('cube',(x+side*width*cs,y+.016,z-side*width*sn),(.045,.014,length),
-                             color,angle,glow=.9,alpha=.85)
-                self.add('cube',(x,y+.023,z),(.10,.013,length*progress),color,angle,glow=.85,alpha=.68)
-            else:
-                radius=hazard['r']
-                annular=hazard['shape']=='ring'
-                self.add('warning_ring' if annular else 'warning_disc',(x,y,z),(radius,1.,radius),
-                         color,glow=.37,alpha=opacity)
-                self.add('flat_ring',(x,y+.02,z),(radius/1.065,.14,radius/1.065),color,glow=.65,alpha=.69)
-                if annular:
-                    inner=hazard['inner']/1.065
-                    self.add('flat_ring',(x,y+.04,z),(inner,.12,inner),color,glow=.92,alpha=.88)
-                elif progress>.06:
+    def grove_guardian(self,e,t):
+        """The Whispering Grove's corrupted guardian: a hunched tree spirit with antler branches."""
+        x,z,yaw=e['x'],e['z'],e['yaw']
+        y=standing_height(x,z,height(x,z))
+        state=e['state'];phase=e['phase']
+        charge=windup_progress(e) if state=='windup' else 0.
+        sag=1. if state in ('recover','stagger') else 0.
+        wobble=math.sin(t*14.)*.12 if state=='stagger' else 0.
+        sn,cs=math.sin(yaw),math.cos(yaw)
+        bark=(.56,.52,.46) if e['flash']>0 else ((.20,.17,.20) if phase==1 else (.24,.13,.22))
+        moss=(.23,.34,.20)
+        eye=(1.,.95,.8) if in_perfect_window(e) else ((.62,1.,.55) if phase==1 else (.95,.45,1.))
+        lean=-.25*charge+.35*sag
+        def part(mesh,lx,ly,lz,scale,color,glow=0.,roll=0.,pitch=0.):
+            ly2=ly-lz*lean*.3;lz2=lz+ly*lean*.18
+            self.add(mesh,(x+lx*cs+lz2*sn,y+ly2,z-lx*sn+lz2*cs),scale,color,yaw+wobble,glow,pitch=pitch+lean*.5,roll=roll)
+        breathe=1.+.03*math.sin(t*1.7)
+        part('veil',0,2.5,0,(2.3*breathe,2.7*(1.-.08*sag),1.9),bark)
+        part('veil',0,1.2,-.2,(2.6,1.5,2.2),moss)
+        part('spirit_mask',0,4.55-.4*sag,.75,(1.25,1.2,.75),(.66,.62,.52))
+        for side in (-1,1):
+            part('sphere',side*.38,4.75-.4*sag,1.18,(.15,.06,.12),eye,glow=1.,roll=side*.2)
+            # Antler branches, raised during a windup.
+            for j in range(3):
+                part('cone',side*(.7+j*.45),5.5+j*.55+charge*.6-.5*sag,.2-j*.15,(.16,.9-j*.18,.16),(.33,.27,.20),
+                     roll=side*(.55+j*.25+charge*.3))
+            # Root arms sweep forward while charging.
+            reach=.6+charge*1.4
+            part('veil',side*2.25,2.4+charge*.9,reach,(.7,1.4,.6),bark,roll=side*(.35+charge*.5))
+            for f in range(3):
+                part('cone',side*(2.25+(f-1)*.25),1.0+charge*.9,reach+.35,(.08,.55,.08),(.30,.24,.18),pitch=math.pi)
+        core=(.95,.85,.40) if e.get('vulnerable') else ((.45,.95,.55) if phase==1 else (.85,.40,.95))
+        part('sphere',0,2.9,1.15,(.42,.42,.3),core,glow=1. if e.get('vulnerable') else .7)
+        leaves=4 if phase==1 else 9
+        for i in range(leaves):
+            a=t*(.8+phase*.5)+i*math.tau/leaves
+            part('cone',math.sin(a)*3.2,3.3+math.sin(a*2.)*.7,math.cos(a)*3.2,(.12,.35,.22),(.40,.75,.35) if phase==1 else (.70,.35,.80),
+                 glow=.55,roll=a)
+        if state=='phase_change':
+            part('flat_ring',0,.15,0,(5.,.16,5.),core,glow=.95)
+
+    def danger_pass(self,enemies,viewer,t):
+        """Ground warnings for every windup, drawn translucent over the scene.
+
+        Shape = what will be hit (circle, lane, ring); the fill grows with the
+        windup; amber turns white-hot in the perfect-dodge window; outlines
+        follow the terrain and pulse brighter when the viewer stands inside.
+        """
+        if not enemies:return
+        vx,vz=(viewer['x'],viewer['z']) if viewer else (1e9,1e9)
+        def floor(x,z,archive):
+            y=height(x,z)
+            return (max(y,ARCHIVE_LEVEL) if archive else standing_height(x,z,y))+.12
+        for e in enemies:
+            shapes=danger_shapes(e)
+            if not shapes:continue
+            progress=windup_progress(e);hot=in_perfect_window(e);archive=e['id']==KEEPER_ID
+            fill=(1.,.86,.70) if hot else (1.,.42,.12)
+            edge=(1.,1.,.94) if hot else (1.,.24,.15)
+            for h in shapes:
+                inside=inside_hazard(vx,vz,h)
+                beat=.5+.5*math.sin(t*(24. if hot else 10.))
+                edge_glow=1. if inside else .85
+                edge_alpha=min(1.,(.75+.25*beat) if inside else .72)
+                fill_alpha=min(.62,(.10+.30*progress)*(1.35 if inside else 1.))
+                x,z=h['x'],h['z'];y=floor(x,z,archive)
+                if h['shape']=='lane':
+                    angle,width,length=h['angle'],h['width'],h['length']
+                    cs,sn=math.cos(angle),math.sin(angle)
+                    self.add('cube',(x,y,z),(width,.01,length),fill,angle,glow=.35,alpha=fill_alpha)
+                    self.add('cube',(x,y+.02,z),(width*.16,.012,length*progress),edge,angle,glow=.9,alpha=.7)
+                    steps=max(6,int(length*2/1.1))
+                    for side in (-1,1):
+                        for i in range(steps):
+                            u=-1+(2*i+1)/steps
+                            px=x+side*width*cs+math.sin(angle)*u*length;pz=z-side*width*sn+math.cos(angle)*u*length
+                            self.add('cube',(px,floor(px,pz,archive)+.03,pz),(.06,.05,length/steps*.7),edge,angle,glow=edge_glow,alpha=edge_alpha)
+                    continue
+                radius=h['r'];inner=h.get('inner',0.)
+                if not inner:
+                    self.add('warning_disc',(x,y,z),(radius,1.,radius),fill,glow=.37,alpha=fill_alpha)
+                elif abs(inner/radius-6./14.)<.06:
+                    self.add('warning_ring',(x,y,z),(radius,1.,radius),fill,glow=.37,alpha=fill_alpha)
+                if inner:
+                    # Annulus: fill a band between the safe centre and the outer edge.
+                    band=inner+(radius-inner)*progress
+                    self.add('flat_ring',(x,y+.03,z),(band/1.065,.12,band/1.065),fill,glow=.8,alpha=.7)
+                elif progress>.04:
                     r=radius*progress
-                    self.add('flat_ring',(x,y+.04,z),(r,.13,r),color,glow=.89,alpha=.82)
+                    self.add('flat_ring',(x,y+.03,z),(r/1.065,.12,r/1.065),fill,glow=.85,alpha=.75)
+                for boundary in ((radius,inner) if inner else (radius,)):
+                    count=max(16,min(72,int(math.tau*boundary/.95)))
+                    for i in range(count):
+                        a=math.tau*i/count
+                        px,pz=x+math.sin(a)*boundary,z+math.cos(a)*boundary
+                        self.add('cube',(px,floor(px,pz,archive)+.03,pz),(boundary*math.pi/count*.72,.05,.06),edge,a,
+                                 glow=edge_glow,alpha=edge_alpha)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
         self.scene.depth_mask=False
@@ -803,12 +869,15 @@ class Renderer:
         if near(ARCHIVE['x'],ARCHIVE['z']):
             self.archive_props(archive,t)
             self.add('archive_water',(0,0,0),(1,1,1),(.21,.60,.56),glow=-2)
-        keeper_warning=None
+        dangers=[]
         for e in snapshot['enemies']:
             if e['hp']<=0 or not near(e['x'],e['z']):continue
+            if e['state']=='windup':dangers.append(e)
             if e['id']==KEEPER_ID:
                 self.archive_keeper(e,t)
-                if e['state']=='windup':keeper_warning=e
+                continue
+            if e['id']==GUARDIAN_ID:
+                self.grove_guardian(e,t)
                 continue
             x,z=e['x'],e['z'];y=standing_height(x,z,height(x,z));boss=e['kind'] in ('boss','final');s=2.2 if boss else (1.2 if e['kind']=='brute' else .8);float_y=.7 if e['kind'] in ('wisp','wing') else 0
             wind=e['state']=='windup';charge=max(0.,1-e['timer']/windup_duration(e)) if wind else 0
@@ -835,14 +904,12 @@ class Renderer:
                 for rune in range(8):
                     angle=t+math.tau*rune/8
                     self.add('sphere',(x+math.sin(angle)*s*1.7,y+s*1.3+math.sin(angle*2)*.5,z+math.cos(angle)*s*1.7),(.09,.18,.09),(.78,.35,.90),glow=1)
+            if e.get('burn',0)>0:
+                for k in range(3):
+                    a=t*5+k*2.1
+                    self.sprites.add((x+math.sin(a)*s*.45,y+s*(1.2+.3*k)+float_y,z+math.cos(a)*s*.45),(s*.35,s*.6),(1.,.45,.08),0,.75)
             if e['state']=='windup':
-                if boss and e['phase']==2:
-                    self.nova_warning(e, charge)
-                for hazard in e.get('hazards',[]):
-                    self.add('flat_ring',(hazard['x'],height(hazard['x'],hazard['z'])+.13,hazard['z']),(hazard['r'],.15,hazard['r']),(.94,.38,.63),glow=1)
-                r=impact_radius(e)
-                self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.12,e['attack_z']),(r,.1,r),(.98,.26,.32),glow=1)
-                self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.13,e['attack_z']),(r*max(.05,charge),.1,r*max(.05,charge)),(1,.65,.41),glow=1)
+                self.threat_marker(e,x,y+s*2.75+float_y,z,t,s)
         element_fx.projectiles(self,snapshot['projectiles'],t)
         # Gentle wildlife and drifting spirit lights.
         for i in range(16):
@@ -879,8 +946,7 @@ class Renderer:
         self.reflection_color.use(6);self.reflection_depth.use(7);self.prog['reflections']=self.preset['reflections']
         for kind,items in water_batches.items():self.batches[kind].extend(items)
         self.flush();self.prog['reflections']=False
-        if keeper_warning:
-            self.archive_warnings(keeper_warning['hazards'],1.-keeper_warning['timer']/keeper_warning['windup'])
+        self.danger_pass(dangers,viewer,t)
         if not getattr(camera,'hide_viewer',False):self.flight_details(snapshot,viewer_id,t,near)
         element_fx.spells(self,effects.spells,t)
         element_fx.particles(self,effects.particles,t)

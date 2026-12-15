@@ -14,7 +14,8 @@ from ui.interface import Interface
 from ui.atlas import MAP_RECT, playable_point, world_point
 from world.archive import KEEPER_ID, can_wear_mantle
 from world.objectives import objectives
-from world.combat import can_focus, choose_focus
+from world.combat import can_focus, choose_focus, imminent_hit
+from world.grove import GUARDIAN_ID, TITLE as GROVE_TITLE
 from world.moonwake import Moonwake
 from world import crossing, tidesong
 from world.simulation import Simulation
@@ -24,7 +25,11 @@ from player.roster import load_roster_state,save_roster,remember,MAX_CHARACTERS
 from multiplayer.client import RoomClient
 from multiplayer.server import RoomServer
 from multiplayer.networking import room_code
+from multiplayer.prediction import Predictor, predictable
 log=logging.getLogger(__name__)
+# Camera shake strength per setting; 'subtle' is the default.
+SHAKE_LEVELS={'off':0.,'subtle':.6,'full':1.}
+SHAKE_LABELS={'off':'Uit','subtle':'Subtiel','full':'Normaal'}
 
 class Game:
     def __init__(self,smoke=False,quality=None):
@@ -64,6 +69,7 @@ class Game:
         self.state='menu';self.panel=None;self.panel_return='play';self.dialogue=None;self.running=True;self.smoke=smoke
         self.name_input=self.profile['name'] if self.profile else 'Wayfarer';self.code_input='';self.selected_element='fire';self.rebinding=None;self.client=None;self.server=None;self.sim=None;self.pid='local';self.room_code='';self.elapsed=0.;self.fps=0.;self.clock=pygame.time.Clock();self.accumulator=0.;self.send_timer=0.;self.autosave=0.;self.seen_event=0;self.net_generation=-1;self.render_players={};self.visual_angles={};self.mouse_orbit=False;self.debug=False
         self.last_look_at=-math.inf
+        self.predictor=Predictor();self.predicted=None;self.warned=set();self.intros=set()
         self.preview=Simulation();self.preview.add_player('preview',self.profile or new_character('Wayfarer','fire'));self.snapshot=self.preview.snapshot()
         from config import VERSION
         pygame.display.set_caption(TITLE+' · '+VERSION)
@@ -320,6 +326,8 @@ class Game:
         self.camera.reset(p);self.seen_event=0;self.effects=Effects();self.dialogue=None;self.render_players={}
         self.effects.density = self.renderer.preset['effects']
         self.last_look_at=-math.inf
+        self.predictor=Predictor();self.predicted=None
+        self.warned=set();self.intros=set()
         self.ferry_chimes.clear()
         self.pending_ending=None
         self.tracked_objective=self.default_objective(p)
@@ -352,12 +360,14 @@ class Game:
             self.notify('Create your character before joining a room.')
             return
         self.client=RoomClient(code,self.profile);self.state='connecting'
+        self.predictor.reset();self.predicted=None;self.render_players={}
         if not self.server:self.room_code=code.upper()
     def disconnect(self):
         self.audio.leave_world()
         if self.client:self.client.close();self.client=None
         if self.server:self.server.stop();self.server=None
         self.sim=None;self.room_code='';self.net_generation=-1;self.pending_switch=None
+        self.predictor.reset();self.predicted=None;self.render_players={}
         self.moon=None;self.moon_paused=False;self.pending_ending=None
 
     def connection_lost(self):
@@ -764,7 +774,7 @@ class Game:
                     elif event['stage']=='done':self.notify('De laatste overtocht voltooid · 160 XP',5.)
                     self.save()
             elif event['kind']=='dialogue' and event['player']==self.pid:self.dialogue=event
-            elif event['kind']=='discover' and event['player']==self.pid:self.notify('Discovered '+event['name'],5)
+            elif event['kind']=='discover' and event['player']==self.pid:pass  # the simulation's message already names the place
             elif event['kind']=='archive_arrival':
                 if event['player']==self.pid:
                     self.camera.reset(p)
@@ -783,15 +793,43 @@ class Game:
             elif event['kind']=='flight_notice':
                 if event['player']==self.pid:
                     self.chapter_banner=(event['title'],event['subtitle'],self.elapsed)
-            elif event['kind']=='archive_title':
+            elif event['kind'] in ('archive_title','banner'):
                 visible=event.get('player')==self.pid or (
                     'x' in event and math.hypot(event['x']-p['x'],event['z']-p['z'])<37)
                 if visible:
                     self.chapter_banner=(event['title'],event['subtitle'],self.elapsed)
                     if event['title']=='The Drowned Archive':self.tracked_objective='story'
+                    if event['kind']=='banner':self.audio.event(event,p)
             else:
                 if 'x' not in event or math.hypot(event['x']-p['x'],event['z']-p['z'])<75:self.effects.event(event);self.audio.event(event,p)
-                if event['kind'] in ('nova','hurt','archive_impact') and math.hypot(event['x']-p['x'],event['z']-p['z'])<16:self.camera.shake=.6
+                self.shake_for(event,p)
+    def shake_for(self,event,p):
+        """Subtle, purposeful shake: being hurt matters most, other blasts barely move the lens."""
+        scale=SHAKE_LEVELS.get(self.settings.get('shake','subtle'),.6)
+        if not scale or 'x' not in event:return
+        kind=event['kind']
+        if kind=='hurt' and event.get('player')==self.pid:amount=.7
+        elif kind in ('archive_impact','enemy_attack') and math.hypot(event['x']-p['x'],event['z']-p['z'])<9:amount=.35
+        elif kind=='nova' and event.get('art')=='ultimate' and math.hypot(event['x']-p['x'],event['z']-p['z'])<16:amount=.3
+        else:return
+        self.camera.shake=max(self.camera.shake,amount*scale)
+    def encounter_intro(self,p):
+        """Name the Grove guardian and its one rule the first time the player walks into its clearing."""
+        guardian=next((e for e in self.snapshot['enemies'] if e['id']==GUARDIAN_ID),None)
+        if not guardian or guardian['hp']<=0 or GUARDIAN_ID in self.intros or p['hp']<=0:return
+        if math.hypot(guardian['x']-p['x'],guardian['z']-p['z'])<30:
+            self.intros.add(GUARDIAN_ID)
+            dodge=self.settings['controls']['dodge'].upper().replace('LEFT ','')
+            self.chapter_banner=(GROVE_TITLE,f'Ontwijk ({dodge}) als de grond wit kleurt · tegenaanval met {self.settings["controls"]["heavy"].upper()}',self.elapsed)
+    def watch_threats(self,p):
+        """Play a short tick the moment a dodge would become perfect, once per attack."""
+        for e in self.snapshot['enemies']:
+            if e['hp']<=0 or e['state']!='windup':continue
+            key=(e['id'],round(e.get('attack_x',0.),1),round(e.get('attack_z',0.),1),e.get('attack_index',0))
+            if key in self.warned:continue
+            if imminent_hit(e,p):
+                self.warned.add(key);self.audio.play('dodge_now',.05)
+        if len(self.warned)>64:self.warned.clear()
     def update(self,dt):
         self.elapsed+=dt;self.notice_time-=dt
         if not self.audio.enabled:self.audio.reconnect()
@@ -823,8 +861,12 @@ class Game:
                         if self.profile['uid']==reply['previous']['uid']:self.profile=copy.deepcopy(reply['previous'])
                         save_roster(self.roster,self.profile)
                 self.send_timer+=dt
-                if self.send_timer>=1/30:self.send_timer=0.;self.command('input',**inp)
                 if self.client.snapshot:self.snapshot=self.client.snapshot
+                me=self.current()
+                self.predicted=self.predictor.update(me,self.client.generation,inp,dt) if me else None
+                if self.send_timer>=1/30:
+                    self.send_timer=0.
+                    self.command('input',**(self.predictor.tag(inp) if me and predictable(me) else inp))
                 if self.client.error:
                     self.connection_lost();return
             elif self.sim:
@@ -837,6 +879,7 @@ class Game:
             if p:
                 self.handle_events(p);self.profile=copy.deepcopy(p['character']);self.autosave+=dt
                 if self.state=='moonwake':return
+                self.watch_threats(p);self.encounter_intro(p)
                 if self.pending_ending and not self.dialogue:
                     self.dialogue,self.pending_ending=self.pending_ending,None
                 if self.dialogue and 'river' in self.dialogue:
@@ -854,6 +897,8 @@ class Game:
                 drawn=copy.deepcopy(p)
                 if self.client:
                     for pl in self.snapshot['players']:
+                        if pl['id']==p['id'] and self.predicted:
+                            self.render_players[pl['id']]=list(self.predicted[:3]);continue
                         prev=self.render_players.setdefault(pl['id'],[pl['x'],pl['y'],pl['z']])
                         for i,k in enumerate(('x','y','z')):
                             diff=pl[k]-prev[i];prev[i]=pl[k] if abs(diff)>8 else prev[i]+diff*min(1,dt*18)
@@ -901,7 +946,9 @@ class Game:
             if self.dialogue and 'river' in self.dialogue:draw_snapshot['tide_age']=self.elapsed-self.dialogue['river']
             for pl in self.snapshot['players']:
                 pos=self.render_players.get(pl['id'],[pl['x'],pl['y'],pl['z']]) if self.client else [pl['x'],pl['y'],pl['z']]
-                old=self.visual_angles.get(pl['id'],pl['yaw']);delta=(pl['yaw']-old+math.pi)%math.tau-math.pi
+                old=self.visual_angles.get(pl['id'],pl['yaw'])
+                goal=self.predicted[3] if self.client and self.predicted and pl['id']==self.pid else pl['yaw']
+                delta=(goal-old+math.pi)%math.tau-math.pi
                 angle=old+delta*min(1,dt*15);self.visual_angles[pl['id']]=angle
                 ahead=min(.06,max(0,time.monotonic()-self.client.received_at)) if self.client else self.accumulator
                 anim=max(0,pl.get('anim',0)-ahead);gait=pl.get('gait',0)+(ahead*11 if pl.get('moving') else 0)

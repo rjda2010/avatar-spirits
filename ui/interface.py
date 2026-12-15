@@ -4,7 +4,7 @@ import pygame
 from config import ELEMENTS,TITLE,VERSION
 from player.progression import max_hp,needed,BRANCHES,ELEMENT_BRANCHES
 from world.archive import KEEPER_ID, PHASES, can_wear_mantle, distance_to
-from world.combat import combo_stage
+from world.combat import combo_stage, in_perfect_window
 from world.flight import COURSES, at_launch, has_glider, medal
 from world.objectives import LANDMARK_BY_ID, SHRINES, Objective, bearing_offset, objectives
 from world.terrain import LANDMARKS, ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
@@ -84,7 +84,12 @@ class Interface:
                     self.page(g,p,snap,choices,selected)
                 elif g.chapter_banner:self.chapter_title(g)
         if g.notice and g.notice_time>0:
-            self.panel((330,15,620,52),240);self.text(g.notice,640,29,17,GOLD,center=True)
+            if g.state=='play' and not g.panel and not g.dialogue:
+                # In the world, notices are a toast above the action bar instead of covering the compass.
+                w=min(760,self.font(17).size(g.notice)[0]+60);r=pygame.Rect(0,0,w,42);r.midbottom=(640,540)
+                self.panel(r,232);self.text(g.notice,640,r.y+11,17,GOLD,center=True)
+            else:
+                self.panel((330,15,620,52),240);self.text(g.notice,640,29,17,GOLD,center=True)
         if getattr(g,'debug',False):self.text(f'{g.fps:.0f} FPS  ·  v{VERSION}',self.w-125,self.h-22,12,MUTED,center=False).right # draw again aligned below
         return self.surface
     def menu(self,g):
@@ -105,27 +110,33 @@ class Interface:
         if not g.profile:self.text('Create your character with Begin journey before entering multiplayer.',80,704,18,GOLD)
         self.button('Back',(80,744,200,38),'back')
     def hud(self,g,s,p,objective):
-        c=p['character'];el=c['element'];color=ELEMENTS[el]['color'];self.panel((28,25,306,115),205)
-        self.element_icon(el,61,62,17,color);self.text(c['name'],93,40,22);self.text(f'{el.upper()} · LEVEL {c["level"]}',93,73,13,color)
-        self.bar(47,103,266,8,p['hp']/max_hp(c),(211,102,101));self.text(f'{int(p["hp"])} / {max_hp(c)}',230,84,12,MUTED)
-        self.bar(47,120,266,4,c['xp']/needed(c['level']),GOLD)
-        self.objective_card(g,p,objective)
+        """In-world HUD. Fights show health, cooldowns and the goal; hints appear when they are useful."""
+        c=p['character'];el=c['element'];color=ELEMENTS[el]['color'];controls=g.settings['controls']
+        fighting=any(e['hp']>0 and math.hypot(e['x']-p['x'],e['z']-p['z'])<26 and (e['id']!='rift' or len(s['quest']['seals'])>=3)
+                     for e in s['enemies'])
+        self.vitals(p,c,el,color,controls)
+        self.objective_card(g,p,objective,compact=fighting)
         self.minimap(s,p,g,objective)
         self.compass(g.camera.yaw,p,objective)
         in_archive=archive_distance(p['x'],p['z'])<33
         zone=ARCHIVE['name'] if in_archive else next((lm['name'] for lm in LANDMARKS if math.hypot(p['x']-lm['x'],p['z']-lm['z'])<23),{'earth':'Jadeheart Wilds','fire':'The Ashen Reach','water':'Mirrorwater Tundra','air':'The High Sanctuaries'}[biome(p['x'],p['z'])])
         self.text(zone,640,61,19,INK,True,True)
+        boss=None
         for enemy in s['enemies']:
             if enemy['hp']<=0:continue
             if enemy['id']==KEEPER_ID:
-                if distance_to(p,ARCHIVE_ARENA)<26:self.keeper_health(enemy)
+                if distance_to(p,ARCHIVE_ARENA)<26:boss=enemy
                 continue
             d=math.hypot(enemy['x']-p['x'],enemy['z']-p['z'])
             if d>38:continue
-            boss=enemy['kind'] in ('boss','final');pos=g.camera.project(enemy['x'],height(enemy['x'],enemy['z'])+(6.7 if boss else 3.1),enemy['z'],1280,800)
-            if pos:
-                x,y=pos;w=125 if boss else 65;self.bar(x-w/2,y,w,5,enemy['hp']/enemy['max_hp'],(210,116,186))
-                if boss:self.text('NAHL · THE HOLLOW KEEPER' if enemy['id']=='rift' else 'CORRUPTED GUARDIAN',x,y-24,13,GOLD,center=True)
+            big=enemy['kind'] in ('boss','final')
+            if big and d<30 and (enemy['id']!='rift' or len(s['quest']['seals'])>=3):boss=boss or enemy
+            pos=g.camera.project(enemy['x'],height(enemy['x'],enemy['z'])+(6.9 if big else 3.1),enemy['z'],1280,800)
+            if pos and not big:
+                x,y=pos;self.bar(x-32,y,65,5,enemy['hp']/enemy['max_hp'],(210,116,186))
+                if enemy['state']=='windup':
+                    hot=in_perfect_window(enemy)
+                    pygame.draw.polygon(self.surface,(255,246,220) if hot else (255,138,52),[(x,y-17),(x+6,y-9),(x,y-1),(x-6,y-9)])
         for npc in crossing.cast(c):
             if math.hypot(npc['x']-p['x'],npc['z']-p['z'])<16:
                 pos=g.camera.project(npc['x'],height(npc['x'],npc['z'])+3.65,npc['z'],1280,800)
@@ -133,17 +144,26 @@ class Interface:
         for ally in s['players']:
             if ally['id']==p['id'] or ally.get('moon_flying'):continue
             pos=g.camera.project(ally['x'],ally['y']+3.65,ally['z'],1280,800)
-            if pos:self.text(ally['character']['name'],*pos,16,ELEMENTS[ally['character']['element']]['color'],center=True)
+            if pos:
+                acol=ELEMENTS[ally['character']['element']]['color']
+                self.text(ally['character']['name'],pos[0],pos[1]-10,16,acol,center=True)
+                self.bar(pos[0]-30,pos[1]+12,60,4,ally['hp']/max_hp(ally['character']),acol)
         for n in g.effects.numbers:
             pos=g.camera.project(n['x'],n['y'],n['z'],1280,800)
-            if pos:self.text(n['text'],*pos,23,n['color'],center=True)
-        if p['message_time']>0:
-            self.panel((335,110,610,62),190);self.wrap(p['message'],355,125,570,16,INK)
+            if pos:
+                age=1.-n['life']/n.get('max_life',1.)
+                im=self.font(n.get('size',23),True).render(n['text'],True,n['color'])
+                im.set_alpha(int(255*min(1.,n['life']*3.)))
+                jitter=(hash(n['text'])%41-20)*.8
+                self.surface.blit(im,im.get_rect(center=(int(pos[0]+jitter),int(pos[1]-age*18))))
+        banner=g.chapter_banner and 0<=g.elapsed-g.chapter_banner[2]<4.45
+        if p['message_time']>0 and not banner:
+            self.panel((335,104,610,58),196);self.wrap(p['message'],355,117,570,16,INK)
         if p['hp']<=0:
             destination='the Archive entrance' if in_archive and s['archive']['started'] else 'Haven'
             self.panel((420,320,440,126));self.text('The lanterns remember',640,342,32,INK,True,True);self.text(f'Returning to {destination} in {math.ceil(p["down"])}…',640,396,18,GOLD,center=True)
         elif not g.dialogue and not g.panel:
-            if in_archive:self.archive_prompt(s,p,g.settings['controls']['interact'].upper())
+            if in_archive:self.archive_prompt(s,p,controls['interact'].upper())
             self.flight_hud(g,s,p)
             if objective.title in (crossing.TITLE,tidesong.TITLE) and not p['gliding'] and not p.get('ferry_trip'):
                 tx,tz=objective.position
@@ -152,31 +172,14 @@ class Interface:
                     if screen and 62<screen[0]<1220 and 95<screen[1]<601:
                         self.objective_marker(*screen,9)
             beacon_ui.signals(self,g,s,p)
-            ferry_ui.hud_prompt(self,g,p)
-        controls=g.settings['controls'];arts=ELEMENTS[el]
-        move=key_labels(controls,'forward','left','backward','right')
-        look=key_labels(controls,'look_left','look_right','look_up','look_down')
+            if not ferry_ui.hud_prompt(self,g,p):self.interaction_prompt(s,p,controls)
+        if boss and p['hp']>0 and not g.panel:self.boss_bar(boss)
         if p['gliding']:
-            self.text(f'{move} sturen    {look} rondkijken',29,698,13,INK)
-            self.text(f'{controls["block"].upper()} dive   ·   {controls["jump"].upper()} fold wing',29,724,14,INK)
-            self.text('RMB orbit · Wheel zoom · Esc menu',29,751,13,MUTED)
+            move=key_labels(controls,'forward','left','backward','right')
+            self.hint(f'{move} sturen   ·   {controls["block"].upper()} duiken   ·   {controls["jump"].upper()} vleugel inklappen',29,752)
         else:
-            self.bar(490,666,300,5,p['energy']/100,(126,210,186))
-            for i,(kind,label,key) in enumerate([('light',arts['basic'],'LMB'),('heavy',arts['heavy'],controls['heavy']),('ability',arts['ability'],controls['ability']),('ultimate',arts['ultimate'],controls['ultimate']),('dodge','Evade',controls['dodge'])]):
-                x=392+i*100;self.panel((x,689,90,78),215);cool=p['cooldowns'][kind];locked=kind=='ultimate' and c['skills']['offense']<2
-                self.text('Locked' if locked else (f'{cool:.1f}s' if cool>0 else key.upper().replace('LEFT ','')[:8]),x+45,698,16,MUTED if cool>0 or locked else color,center=True)
-                self.wrap(label,x+8,727,76,11,MUTED)
-                if kind=='light':
-                    stage=combo_stage(p,s['time'])
-                    for step in range(3):
-                        rect=(x+10+step*24,756,20,5)
-                        lit=step<stage
-                        pygame.draw.rect(self.surface, (GOLD if stage==3 else color) if lit else MUTED,
-                                         rect, 0 if lit else 1, border_radius=2)
-            self.text(f'{move} lopen    {look} rondkijken',29,673,14,INK)
-            self.text(f'{controls["interact"].upper()} interact   ·   {controls["block"].upper()} block   ·   {controls["jump"].upper()} jump',29,698,13,INK)
-            self.text(f"{controls['skills'].upper()} skills   {controls['inventory'].upper()} inventory   {controls['journal'].upper()} journal   {controls['map'].upper()} map",29,725,13,MUTED)
-            self.text(f'{controls["focus"].upper()} focus   ·   RMB orbit   ·   Esc menu',29,752,13,MUTED)
+            self.action_bar(g,s,p,c,el,color,controls)
+            self.control_hints(g,p,c,controls,fighting)
         if g.room_code:self.button('Room · '+g.room_code,(934,722,318,43),'panel:room')
         target=g.focused_enemy()
         if target:
@@ -191,9 +194,119 @@ class Interface:
         else:pygame.draw.circle(self.surface,(*INK,150),(640,400),3,1)
         if p.get('counter',0)>0 and not g.panel:
             self.panel((951,562,297,75),219)
-            self.text('PERFECT DODGE',972,573,13,GOLD)
-            self.text(controls['heavy'].upper()+'   Counterstrike',972,594,18,INK)
+            self.text('PERFECTE ONTWIJKING',972,573,13,GOLD)
+            self.text(controls['heavy'].upper()+'   Tegenaanval  ·  +65%',972,594,18,INK)
             self.bar(972,625,250,3,p['counter']/2.7,GOLD)
+
+    def vitals(self,p,c,el,color,controls):
+        """Name, health, energy and experience in one card; unspent skill points call for attention."""
+        self.panel((28,25,306,118),205)
+        self.element_icon(el,61,58,17,color);self.text(c['name'],93,36,22);self.text(f'{el.upper()} · LEVEL {c["level"]}',93,69,13,color)
+        frac=p['hp']/max_hp(c)
+        low=frac<.35
+        hp_color=(236,92,92) if low else (211,102,101)
+        self.bar(47,96,266,11,frac,hp_color)
+        if low and p['hp']>0:pygame.draw.rect(self.surface,(255,120,120),(45,94,270,15),1,border_radius=8)
+        self.text(f'{int(p["hp"])} / {max_hp(c)}',313,77,13,INK if not low else (255,170,170)).midright
+        self.bar(47,113,266,5,p['energy']/100,(126,210,186))
+        self.bar(47,124,266,3,c['xp']/needed(c['level']),GOLD)
+        if c['points']>0:
+            label=f'{controls["skills"].upper()}  ·  {c["points"]} skillpunt'+('en' if c['points']>1 else '')+' te besteden'
+            w=self.font(13).size(label)[0]+24
+            pygame.draw.rect(self.surface,(62,64,47,235),(28,148,w,26),border_radius=6)
+            pygame.draw.rect(self.surface,(*GOLD,200),(28,148,w,26),1,border_radius=6)
+            self.text(label,40,153,13,GOLD)
+
+    def action_bar(self,g,s,p,c,el,color,controls):
+        arts=ELEMENTS[el]
+        slots=[('light',arts['basic'],'LMB'),('heavy',arts['heavy'],controls['heavy']),('ability',arts['ability'],controls['ability']),
+               ('ultimate',arts['ultimate'],controls['ultimate']),('dodge','Ontwijken',controls['dodge'])]
+        for i,(kind,label,key) in enumerate(slots):
+            x=392+i*100;self.panel((x,689,90,78),215);cool=p['cooldowns'][kind];locked=kind=='ultimate' and c['skills']['offense']<2
+            counter=kind=='heavy' and p.get('counter',0)>0
+            if cool>0 and not counter:
+                total={'light':.48,'heavy':2.4,'ability':7.,'ultimate':13.,'dodge':1.}[kind]
+                fill=min(1.,cool/total)
+                shade=pygame.Surface((90,int(78*fill)),pygame.SRCALPHA);shade.fill((0,0,0,110))
+                self.surface.blit(shade,(x,689+78-int(78*fill)))
+            keylabel=key.upper().replace('LEFT ','')[:8]
+            if counter:
+                pygame.draw.rect(self.surface,(*GOLD,255),(x,689,90,78),2,border_radius=12)
+            self.text('Slot' if locked else (f'{cool:.1f}s' if cool>0 and not counter else keylabel),x+45,698,16,
+                      MUTED if (cool>0 and not counter) or locked else (GOLD if counter else color),center=True)
+            self.wrap('Ontgrendel met 2× Aanval' if locked else label,x+8,727,76,11,MUTED)
+            if kind=='light':
+                stage=combo_stage(p,s['time'])
+                for step in range(3):
+                    rect=(x+10+step*24,756,20,5)
+                    lit=step<stage
+                    pygame.draw.rect(self.surface,(GOLD if stage==3 else color) if lit else MUTED,rect,0 if lit else 1,border_radius=2)
+
+    def hint(self,text,x,y,color=MUTED):
+        self.text(text,x,y,13,color)
+
+    def control_hints(self,g,p,c,controls,fighting):
+        """Show controls while they are new or when F1 is held, instead of a permanent wall of text."""
+        held=pygame.key.get_pressed()[pygame.K_F1] if pygame.get_init() else False
+        early=c['level']<=2 and g.elapsed<240
+        if held or early:
+            move=key_labels(controls,'forward','left','backward','right')
+            look=key_labels(controls,'look_left','look_right','look_up','look_down')
+            lines=[(f'{move} lopen    {look} of rechtermuis: camera',INK),
+                   (f'{controls["interact"].upper()} gebruiken  ·  {controls["block"].upper()} blokkeren  ·  {controls["jump"].upper()} springen  ·  {controls["focus"].upper()} richten',INK),
+                   (f"{controls['skills'].upper()} skills  {controls['inventory'].upper()} tas  {controls['journal'].upper()} dagboek  {controls['map'].upper()} kaart  ·  H drankje  ·  Esc menu",MUTED)]
+            self.panel((22,628,362,94 if held else 94),150)
+            for i,(line,col) in enumerate(lines):self.text(line,34,638+i*27,13,col)
+        else:
+            self.hint('F1  besturing',29,752)
+
+    def interaction_prompt(self,s,p,controls):
+        """Tell the player what the interact key will do right here, mirroring the simulation's order."""
+        if p['gliding'] or p.get('sky_run'):return
+        key=controls['interact'].upper();text=None;blocked=False
+        c=p['character']
+        for npc in crossing.cast(c):
+            if math.hypot(p['x']-npc['x'],p['z']-npc['z'])<4.5:
+                text='Praat met '+npc['name'].split(' · ')[0];break
+        if text is None:
+            for item in s['items']:
+                if item['id'] in s['opened'] or math.hypot(p['x']-item['x'],p['z']-item['z'])>3.5:continue
+                text={'chest':'Open de kist','herb':'Pluk maanblad','lore':'Lees de steen'}[item['kind']];break
+        if text is None:
+            for lm in LANDMARKS:
+                if math.hypot(p['x']-lm['x'],p['z']-lm['z'])>11:continue
+                if lm['id'] in SHRINES:
+                    guardian=next((e for e in s['enemies'] if e['id']==lm['id']),None)
+                    if guardian and guardian['hp']>0:text='Bevrijd eerst de hoeder';blocked=True
+                    elif lm['id'] not in s['quest']['seals']:text='Herstel het heiligdom'
+                elif lm['id']=='cave':text='Lees de namen in de grot'
+                break
+        if not text:return
+        label=text if blocked else f'{key}     {text}'
+        r=pygame.Rect(0,0,self.font(19).size(label)[0]+57,47);r.midbottom=(640,594)
+        pygame.draw.rect(self.surface,(12,26,30,233),r,border_radius=4)
+        pygame.draw.line(self.surface,GOLD if not blocked else (200,120,140),(r.x,r.y+6),(r.x,r.bottom-6),2)
+        self.text(label,640,r.y+10,19,INK if not blocked else MUTED,center=True)
+
+    def boss_bar(self,enemy):
+        """One bar style for every guardian: name, current attack, phase marks and the vulnerable window."""
+        if enemy['id']==KEEPER_ID:
+            return self.keeper_health(enemy)
+        hot=in_perfect_window(enemy)
+        active=(255,240,215) if hot else ((232,147,101) if enemy['state']=='windup' else GOLD)
+        self.panel((393,604,494,72),225)
+        title=enemy.get('title') or ('NAHL · THE HOLLOW KEEPER' if enemy['id']=='rift' else 'Corrupted guardian')
+        self.text(title.upper(),414,613,15,INK)
+        names=enemy.get('phase_names')
+        state=enemy.get('attack_name') or (names[enemy['phase']-1] if names else f'Phase {enemy["phase"]}')
+        if enemy['state']=='phase_change' and names:state=names[enemy['phase']-1]
+        self.text(state,820,614,15,active).midright if False else self.text(state,866-self.font(15).size(state)[0],614,15,active)
+        self.bar(414,639,452,9,enemy['hp']/enemy['max_hp'],active)
+        x=414+226
+        pygame.draw.line(self.surface,(20,31,33),(x,639),(x,648),2)
+        self.text(f'FASE {enemy["phase"]} / 2',414,653,11,MUTED)
+        if enemy.get('vulnerable'):self.text('KWETSBAAR  +25%',866-self.font(11).size('KWETSBAAR  +25%')[0],653,11,(141,221,185))
+        elif enemy['state']=='windup':self.text('ONTWIJK' if hot else 'AANVAL',866-self.font(11).size('ONTWIJK')[0],653,11,active)
 
     def flight_objective(self,p):
         run=p['sky_run']
@@ -276,17 +389,25 @@ class Interface:
         if label:
             self.panel((442,518,396,44),218)
             self.text(f'{key}   {label}',640,528,18,INK,center=True)
-    def objective_card(self,g,p,objective):
-        self.panel((28,160,306,142),215)
-        self.text('TRACKED OBJECTIVE',47,175,12,GOLD)
-        if objective.position is not None:
-            meters = round(math.dist((p['x'],p['z']),objective.position))
-            self.text(f'{meters} m',273,174,14,GOLD,center=True)
+    def objective_card(self,g,p,objective,compact=False):
+        """The next step of the tracked goal. In a fight it shrinks to one line so the arena stays visible."""
+        top=182
+        meters=round(math.dist((p['x'],p['z']),objective.position)) if objective.position is not None else None
+        if compact:
+            self.panel((28,top,306,40),190)
+            self.objective_marker(46,top+20,6,filled=True)
+            title=objective.title if self.font(15,True).size(objective.title)[0]<=210 else objective.title[:24]+'…'
+            self.text(title,60,top+10,15,INK,True)
+            if meters is not None:self.text(f'{meters} m',300,top+11,13,GOLD,center=True)
+            return
+        self.panel((28,top,306,128),215)
+        self.text('VOLGENDE STAP',47,top+13,12,GOLD)
+        if meters is not None:self.text(f'{meters} m',273,top+12,14,GOLD,center=True)
         title_size = 21 if self.font(21,True).size(objective.title)[0] <= 268 else 17
-        self.text(objective.title,47,198,title_size,INK,True)
-        self.wrap(objective.instruction,47,230,268,15)
+        self.text(objective.title,47,top+34,title_size,INK,True)
+        self.wrap(objective.instruction,47,top+64,268,15)
         controls = g.settings['controls']
-        self.text(f'{controls["journal"].upper()} journal    {controls["map"].upper()} world map',47,277,13,MUTED)
+        self.text(f'{controls["journal"].upper()} dagboek    {controls["map"].upper()} kaart',47,top+106,12,MUTED)
 
     def objective_marker(self,x,y,size=7,filled=False):
         points = [(x,y-size),(x+size,y),(x,y+size),(x-size,y)]

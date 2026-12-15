@@ -63,6 +63,7 @@ class Audio:
             gust=np.convolve(noise,np.ones(31)/31,mode='same')*.41
             self.sounds['wind']=self.make(gust*(.75+.22*np.cos(t*math.tau/2.4)))
             self.ambiences={b:self.score(b) for b in ('earth','water','fire','air','boss','archive','archive_boss','crossing')}
+            self.combat_palette(rng)
             self.landscape=Landscape(self.rate,self.make)
             self.set_volume(self.volume)
         except (pygame.error,ValueError) as error:
@@ -70,6 +71,55 @@ class Audio:
             self.retry_at=time.monotonic()+2.
             logging.getLogger(__name__).warning('Audio output unavailable: %s',error)
 
+    def combat_palette(self,rng):
+        """Element-specific hit, guard and miss sounds plus attack telegraph cues.
+
+        Fire crackles, water splashes, earth thuds and air whooshes, so a hit is
+        recognisable without looking. Misses are short and muted on purpose.
+        """
+        rate=self.rate
+        def tone(seconds):return np.arange(int(rate*seconds))/rate
+        def smooth_noise(n,width):
+            return np.convolve(rng.normal(0,1,n),np.ones(width)/width,mode='same')
+        t=tone(.42)
+        crackle=rng.normal(0,1,len(t))*(rng.random(len(t))>.82)
+        self.sounds['hit_fire']=self.make((np.sin(math.tau*(95*t-40*t*t))*np.exp(-t*16)*.55+crackle*np.exp(-t*9)*.35+
+                                           smooth_noise(len(t),6)*np.exp(-t*20)*.4)*np.minimum(t*400,1)*.7)
+        splash=smooth_noise(len(t),3)*np.exp(-t*11)
+        self.sounds['hit_water']=self.make((splash*.55+np.sin(math.tau*(620*t-900*t*t))*np.exp(-t*14)*.25)*np.minimum(t*300,1)*.75)
+        t2=tone(.5)
+        self.sounds['hit_earth']=self.make((np.sin(math.tau*(70*t2-30*t2*t2))*np.exp(-t2*9)*.8+
+                                            smooth_noise(len(t2),18)*np.exp(-t2*12)*.6)*np.minimum(t2*500,1)*.8)
+        sweep=np.sin(math.tau*np.cumsum(500+900*np.exp(-t*7))/rate)
+        self.sounds['hit_air']=self.make((smooth_noise(len(t),4)*.5*np.sin(np.pi*np.minimum(t/.32,1))+sweep*np.exp(-t*12)*.15)*.7)
+        t3=tone(.35)
+        for el,freq in (('fire',330.),('water',520.),('earth',180.),('air',760.)):
+            clank=sum(np.sin(math.tau*freq*ratio*t3)*np.exp(-t3*decay)*amp for ratio,decay,amp in ((1.,10.,.4),(2.76,16.,.2),(5.4,24.,.1)))
+            body={'fire':crackle[:len(t3)]*.2,'water':splash[:len(t3)]*.3,'earth':smooth_noise(len(t3),14)*.5*np.exp(-t3*14),
+                  'air':smooth_noise(len(t3),5)*.25}[el]
+            self.sounds['block_'+el]=self.make((clank+body)*np.minimum(t3*600,1)*.6)
+        t4=tone(.22)
+        puff=smooth_noise(len(t4),24)*np.sin(np.pi*t4/.22)
+        for el,freq in (('fire',140.),('water',300.),('earth',90.),('air',420.)):
+            self.sounds['whiff_'+el]=self.make((puff*.35+np.sin(math.tau*freq*t4)*np.exp(-t4*20)*.08)*.5)
+        for name,seconds,low,high in (('windup',.8,180.,420.),('windup_boss',1.15,90.,260.)):
+            tw=tone(seconds)
+            freq=low+(high-low)*(tw/seconds)**1.6
+            phase=np.cumsum(freq)/rate*math.tau
+            swell=np.minimum(tw*8,1)*(.35+.65*tw/seconds)*np.minimum((seconds-tw)*30,1)
+            self.sounds[name]=self.make((np.sin(phase)*.18+np.sin(phase*1.5)*.06+smooth_noise(len(tw),30)*.05)*swell)
+        tt=tone(.12)
+        self.sounds['dodge_now']=self.make(np.sin(math.tau*1320*tt)*np.exp(-tt*40)*.35+np.sin(math.tau*1980*tt)*np.exp(-tt*55)*.18)
+        ts=tone(.4)
+        self.sounds['stagger']=self.make((smooth_noise(len(ts),2)*np.exp(-ts*18)*.5+np.sin(math.tau*(240*ts-200*ts*ts))*np.exp(-ts*8)*.3)*.8)
+        self.last_played={}
+    def play(self,name,gap=.045):
+        """Play a sound unless the same one just started; keeps big fights from turning into noise."""
+        if not self.enabled or name not in self.sounds:return
+        now=time.monotonic()
+        if now-self.last_played.get(name,-1.)<gap:return
+        self.last_played[name]=now
+        self.sounds[name].play()
     def reconnect(self):
         if self.enabled or time.monotonic()<self.retry_at:return
         self.open_output()
@@ -135,7 +185,28 @@ class Audio:
             if self.enabled and e['player']==p['id'] and sound:
                 sound.play()
             return
-        if not self.enabled or e['kind'] not in ('cast','nova','hit','hurt','pickup','level','enemy_attack','archive_bell','archive_impact','flight_gate','perfect_dodge','counterstrike'):return
+        if not self.enabled:return
+        kind=e['kind']
+        mine=e.get('player')==p['id']
+        near='x' not in e or math.hypot(e['x']-p['x'],e['z']-p['z'])<40
+        if kind=='hit' and near:
+            if e.get('burn'):return
+            self.play('hit_'+e.get('element','air') if e.get('element') in ('fire','water','earth','air') else 'shadow')
+            return
+        if kind=='block' and (mine or near):
+            self.play('block_'+e['element'] if e.get('element') in ('fire','water','earth','air') else 'ui')
+            return
+        if kind=='whiff':
+            if mine:self.play('whiff_'+e.get('element','air'),.12)
+            return
+        if kind=='windup':
+            if 'x' in e and math.hypot(e['x']-p['x'],e['z']-p['z'])<28:self.play('windup_boss' if e.get('boss') or e.get('enemy')=='grove' else 'windup',.2)
+            return
+        if kind=='stagger' and near:
+            self.play('stagger');return
+        if kind=='banner':
+            self.play('bell',.5);return
+        if kind not in ('cast','nova','hurt','pickup','level','enemy_attack','archive_bell','archive_impact','flight_gate','perfect_dodge','counterstrike'):return
         if 'x' in e and math.hypot(e['x']-p['x'],e['z']-p['z'])>40:return
         if e['kind']=='flight_gate':
             if e['player']==p['id']:self.sounds['flight_gate'].play()
@@ -145,7 +216,7 @@ class Audio:
             return
         if e['kind']=='counterstrike':self.sounds['bell'].play()
         key='bell' if e['kind'] in ('archive_bell','archive_impact') else e.get('element','ui')
-        self.sounds.get(key,self.sounds['ui']).play()
+        self.play(key,.03)
     def glide(self,active):
         if not self.enabled:return
         if active and (not self.wind or not self.wind.get_busy()):

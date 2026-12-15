@@ -162,6 +162,94 @@ def spells(r, items, t):
             radius = spell.get('radius', 2) * (.18 + .82 * progress)
             r.add('flat_ring', (x, max(y, ARCHIVE_LEVEL) + .18, z), (radius, .22, radius),
                   (.47, .93, .83) if kind == 'archive_bell' else (1., .63, .24), glow=1. - progress * .45)
+        elif kind == 'hit':
+            _impact(r, spell, x, y, z, progress, el, t)
+        elif kind == 'block':
+            _guard_flash(r, spell, x, y, z, progress, el, t)
+        elif kind == 'whiff':
+            _fizzle(r, spell, x, y, z, progress, el)
+        elif kind == 'stagger':
+            for i in range(6):
+                a = t * 4 + i * math.tau / 6
+                r.add('cone', (x + math.sin(a) * 1.1, y + 3.6 + .2 * math.sin(t * 9 + i), z + math.cos(a) * 1.1),
+                      (.09, .22, .09), (1., .88, .45), a, glow=1. - progress * .5)
+            r.add('flat_ring', (x, y + .2, z), (1.4 + progress, .14, 1.4 + progress), (1., .86, .45), glow=.9 * (1 - progress))
+
+
+def _impact(r, spell, x, y, z, progress, el, t):
+    """A hit reads instantly by shape: a fire starburst, a water crown, stone shards, a wind spiral."""
+    fade = 1. - progress
+    big = spell.get('finisher') or spell.get('value', 0) >= 60
+    k = 1.35 if big else 1.
+    h = y + 1.6
+    seed = spell.get('id', 0) * .731
+    if el == 'fire':
+        r.add('flat_ring', (x, y + .15, z), ((.6 + progress * 2.2) * k,) * 3, (1., .55, .12), glow=fade)
+        for i in range(_count(r, 8)):
+            a = seed + i * math.tau / 8
+            d = (.3 + progress * 1.6) * k
+            r.sprites.add((x + math.sin(a) * d, h + math.cos(a * 1.7) * .4 * progress, z + math.cos(a) * d),
+                          (.32 * fade + .05, .55 * fade + .05), (1., .45, .06), FLAME, fade)
+        r.sprites.add((x, h, z), (1.3 * k * fade + .1, 1.3 * k * fade + .1), (1., .7, .3), SPARK, fade)
+    elif el == 'water':
+        for j, delay in enumerate((0., .25)):
+            q = max(0., progress - delay) / (1. - delay)
+            if q <= 0:
+                continue
+            ring = (.4 + q * 2.4) * k
+            r.add('thin_ripple', (x, y + .12 + j * .02, z), (ring, 1., ring), (.62, .90, 1.), glow=.8 * (1 - q), alpha=1.)
+        for i in range(_count(r, 10)):
+            a = seed + i * math.tau / 10
+            d = .5 + progress * .9
+            r.sprites.add((x + math.sin(a) * d, h - .6 + math.sin(progress * math.pi) * 1.3, z + math.cos(a) * d),
+                          (.10, .17), (.55, .86, 1.), DROP, fade)
+    elif el == 'earth':
+        for i in range(_count(r, 6)):
+            a = seed + i * GOLDEN
+            d = .3 + progress * 1.8 * k
+            lift = math.sin(progress * math.pi) * 1.2
+            size = (.10 + .06 * _hash(seed + i)) * k
+            r.add('boulder', (x + math.sin(a) * d, h - .8 + lift, z + math.cos(a) * d), (size, size * .8, size), DARK_ROCK,
+                  a, pitch=progress * 7 + i, roll=progress * 5)
+        r.add('flat_ring', (x, y + .1, z), ((.5 + progress * 1.4) * k,) * 3, (.62, .52, .36), glow=.3 * fade)
+        r.sprites.add((x, y + .5, z), (1.6 * k, 1.1 * k), (.55, .47, .34), DUST, fade * .7)
+    else:
+        spin = t * 9.
+        r.sprites.add((x, h, z), ((.5 + progress * 2.) * k,) * 2, WIND, SWIRL, fade * .8)
+        for i in range(_count(r, 6)):
+            a = spin + i * math.tau / 6
+            d = .4 + progress * 1.5
+            r.sprites.add((x + math.sin(a) * d, h + (i - 3) * .12, z + math.cos(a) * d), (.55, .08), WIND, STREAK, fade * .8)
+
+
+def _guard_flash(r, spell, x, y, z, progress, el, t):
+    """Blocking flashes the defender's own element between them and the blow."""
+    fade = 1. - progress
+    h = y + 1.4
+    if el == 'earth':
+        for i in range(5):
+            a = i * math.tau / 5 + progress
+            r.add('boulder', (x + math.sin(a) * .9, h + (i % 2) * .4, z + math.cos(a) * .9), (.32, .26, .12),
+                  (.80, .72, .58), a, glow=.25 * fade)
+    elif el == 'water':
+        for k in range(3):
+            r.add('ring', (x, h, z), (1.2 + progress * .4, 1.4 + progress * .4, 1.2 + progress * .4), (.55, .88, 1.),
+                  t * 3. + k * 1.05, glow=.7 * fade, roll=k * .9)
+    elif el == 'fire':
+        for i in range(_count(r, 7)):
+            a = i * math.tau / 7
+            r.sprites.add((x + math.sin(a) * 1.0, h - .5, z + math.cos(a) * 1.0), (.35, 1.1 * fade + .1), (1., .4, .05), FLAME, fade)
+    else:
+        r.sprites.add((x, h, z), (2.2 + progress, 2.2 + progress), WIND, SWIRL, fade * .7)
+    r.add('ring', (x, h, z), (1.3, 1.3, 1.3), (1., .97, .85), t * 2., glow=fade, pitch=math.pi / 2)
+
+
+def _fizzle(r, spell, x, y, z, progress, el):
+    """A miss is quiet: a small grey-tinted puff where the art gave out."""
+    fade = (1. - progress) * .6
+    tint = {'fire': (.45, .40, .38), 'water': (.50, .62, .70), 'earth': (.55, .50, .42)}.get(el, (.78, .84, .82))
+    r.sprites.add((x, y + 1.9 + progress * .6, z), (.6 + progress, .6 + progress), tint,
+                  SMOKE if el == 'fire' else (DUST if el in ('earth', 'water') else SWIRL), fade)
 
 
 def _caster(spell, x, z):

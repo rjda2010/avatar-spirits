@@ -12,11 +12,16 @@ from world.terrain import height
 
 # Base particle budgets per event; scaled by the graphics preset's density.
 COUNTS={'cast':12,'hit':16,'hurt':12,'defeat':42,'nova':75,'dash':20,'enemy_attack':36,'pickup':25,'level':70,
-        'archive_bell':84,'archive_impact':36,'flight_gate':28,'perfect_dodge':22,'counterstrike':50}
+        'archive_bell':84,'archive_impact':36,'flight_gate':28,'perfect_dodge':22,'counterstrike':50,
+        'block':14,'whiff':6,'stagger':18}
 FIRE=((1.,.42,.06),(1.,.62,.12),(1.,.28,.03))
 WATER=((.42,.78,1.),(.62,.90,1.),(.30,.62,.95))
 EARTH=((.50,.41,.27),(.58,.49,.33),(.42,.35,.25))
 AIR=((.88,.98,.95),(.78,.93,.90),(.96,1.,.98))
+
+
+# Damage numbers carry the attacker's element colour, so a crowded fight stays legible.
+NUMBER_COLORS={'fire':(255,170,96),'water':(150,222,255),'earth':(226,206,140),'air':(222,255,240)}
 
 
 class Effects:
@@ -26,24 +31,53 @@ class Effects:
     def emit(self,x,y,z,vx,vy,vz,life,color,size,el,style):
         self.particles.append([x,y,z,vx,vy,vz,life,life,color,size,el,style])
 
+    def number(self,e,text,color,size=23,life=1.,lift=2.6):
+        self.numbers.append({'x':e['x'],'z':e['z'],'y':height(e['x'],e['z'])+lift,'text':text,'life':life,'max_life':life,
+                             'color':color,'size':size})
+
     def event(self,e):
         k=e['kind'];el=e.get('element','air');color=tuple(v/255 for v in ELEMENTS.get(el,{'color':(195,91,236)})['color'])
-        if k in ('hit','hurt'):
-            label=str(e['value'])
-            if e.get('finisher'):label+='  ×1.5'
-            self.numbers.append({'x':e['x'],'z':e['z'],'y':height(e['x'],e['z'])+2.6,'text':label,'life':1.,'color':(255,124,129) if k=='hurt' else (255,236,183)})
+        if k=='hit':
+            if e.get('burn'):
+                self.number(e,str(e['value']),(255,150,70),15,.6,2.2)
+            else:
+                label=str(e['value'])
+                if e.get('finisher'):label+='  ×1.5'
+                big=e.get('finisher') or e['value']>=60
+                self.number(e,label,NUMBER_COLORS.get(el,(255,236,183)),30 if big else 23)
+        elif k=='hurt':
+            self.number(e,str(e['value']),(255,110,118),26,1.1,2.4)
+        elif k=='block' and e.get('value',0)>0:
+            self.number(e,('WARD ' if e.get('ward') else 'AFGEWEERD ')+'−'+str(e['value']),NUMBER_COLORS.get(el,(220,220,220)),18,1.,3.1)
+        elif k=='heal' and e.get('value',0)>0:
+            self.number(e,'+'+str(e['value']),(150,240,170),22,1.1,2.8)
+        elif k=='stagger':
+            self.number(e,'GESTRUIKELD',(255,226,140),20,1.2,4.)
         if 'x' not in e:return
-        if k in ('nova','cast','enemy_attack','dash','defeat','level','archive_bell','archive_impact','perfect_dodge','counterstrike'):
+        if e.get('burn'):return
+        if k in ('nova','cast','enemy_attack','dash','defeat','level','archive_bell','archive_impact','perfect_dodge','counterstrike',
+                 'hit','block','whiff','stagger'):
             long=k=='nova' and e.get('art')=='ultimate'
-            duration=1.6 if long else (1.2 if k=='nova' else .65)
+            duration=1.6 if long else (1.2 if k=='nova' else ({'hit':.42,'block':.5,'whiff':.55,'stagger':.8}.get(k,.65)))
             self.spells.append({**e,'life':duration,'duration':duration,'color':color})
         count=int(COUNTS.get(k,0)*self.density)
         if not count:return
-        if el in ('fire','water','earth','air') and k in ('cast','hit','nova','dash','defeat','perfect_dodge','counterstrike','pickup'):
+        if el in ('fire','water','earth','air') and k in ('cast','hit','nova','dash','defeat','perfect_dodge','counterstrike','pickup','block'):
             getattr(self,'burst_'+el)(e,k,count)
+        elif k=='whiff':
+            self.burst_whiff(e,count,color,el)
         else:
             self.burst_generic(e,k,count,color,el)
         self.particles=self.particles[-int(1600*max(.35,self.density)):]
+
+    def burst_whiff(self,e,count,color,el):
+        """A missed art fizzles out softly: smoke, drips, dust or a dying breeze."""
+        style={'fire':'smoke','water':'drop','earth':'dust','air':'puff'}.get(el,'generic')
+        for _ in range(count):
+            a=self.rng.random()*math.tau
+            x,z=e['x']+math.sin(a)*.3,e['z']+math.cos(a)*.3
+            self.emit(x,height(x,z)+self.rng.uniform(.8,2.2),z,math.sin(a)*.6,self.rng.uniform(-.2,.6),math.cos(a)*.6,
+                      self.rng.uniform(.4,.8),tuple(c*.7 for c in color),self.rng.uniform(.08,.2),el,style)
 
     def burst_generic(self,e,k,count,color,el):
         rad=e.get('radius',1.)

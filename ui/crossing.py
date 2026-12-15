@@ -244,6 +244,7 @@ def hud_prompt(ui,g,p):
     pygame.draw.rect(ui.surface,(*INK,233),r,border_radius=4)
     pygame.draw.line(ui.surface,GOLD,(r.x,r.y+6),(r.x,r.bottom-6),2)
     ui.text(text,640,r.y+10,19,CREAM,center=True)
+    return True
 
 
 def character(ui,g,c,creating=False):
