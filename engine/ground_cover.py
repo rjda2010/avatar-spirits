@@ -2,9 +2,11 @@
 from math import floor
 import numpy as np
 from world.gardens import VALLEY
-from world.terrain import ARCHIVE, ATLAS_LANDMARKS, biome, garden_planted, height
+from world.terrain import ARCHIVE, ATLAS_LANDMARKS, GROVE_CENTER, biome, garden_planted, height
 
 CHUNK = 20
+# The cached center can differ from the live center by one unit on each axis.
+STREAM_MARGIN = 2
 
 
 def sow(count=174000):
@@ -13,7 +15,7 @@ def sow(count=174000):
     keep = (np.abs(x-34.-8.*np.sin(z*.022)) > 5.)
     keep &= (x-ARCHIVE['x'])**2+(z-ARCHIVE['z'])**2 >= 625.
     keep &= (x+45.)**2+(z-166.)**2 >= 225.
-    keep &= x*x+(z-12.)**2 >= 13.
+    keep &= x*x+(z-12.)**2 >= 42.
     for hx,hz in ((-12,15),(12,23),(-13,29)):
         keep &= (np.abs(x-hx)>=3.9) | (np.abs(z-hz)>=3.6)
     patch = np.sin(x*.28+z*.12)*np.cos(z*.20-x*.13)
@@ -37,7 +39,10 @@ def sow(count=174000):
     plants[:,1] = np.fromiter((height(float(a),float(b))-.035 for a,b in zip(x,z)),'f4',n)
     plants[:,3:6] = (rng.uniform(.38,.69,n)*(.85+.21*patch))[:,None]
     plants[:,6] = rng.uniform(0.,np.pi*2,n)
-    plants[:,9:12] = np.stack((.38+.10*patch,.54+.03*patch,np.full(n,.246)),axis=1)*rng.uniform(.72,1.10,(n,1))
+    colors = np.stack((.38+.10*patch,.54+.03*patch,np.full(n,.246)),axis=1)
+    grove = (x-GROVE_CENTER[0])**2+(z-GROVE_CENTER[1])**2 < 28**2
+    colors[grove] *= (.77,.83,.88)
+    plants[:,9:12] = colors*rng.uniform(.72,1.10,(n,1))
     plants[:,12:] = (-1.,1.)
     return plants
 
@@ -63,9 +68,10 @@ class GroundCover:
         if key == self.key:
             return self.draws
         # The three plant VAOs have dedicated buffers. Other render passes leave them intact.
+        reach = radius + STREAM_MARGIN
         chunks = [self.cells[(i,j)]
-                  for i in range(floor((cx-radius)/CHUNK),floor((cx+radius)/CHUNK)+1)
-                  for j in range(floor((cz-radius)/CHUNK),floor((cz+radius)/CHUNK)+1)
+                  for i in range(floor((cx-reach)/CHUNK),floor((cx+reach)/CHUNK)+1)
+                  for j in range(floor((cz-reach)/CHUNK),floor((cz+reach)/CHUNK)+1)
                   if (i,j) in self.cells]
         self.key = key
         self.draws = []
@@ -73,11 +79,14 @@ class GroundCover:
             return []
         grass = np.concatenate([cell[::renderer.preset['grass_step']] for cell in chunks])
         dist2 = (grass[:,0]-cx)**2+(grass[:,2]-cz)**2
-        renderer.batches['grass'] = grass[dist2 < radius**2]
-        renderer.batches['meadow'] = grass[dist2 < min(33,radius)**2]
-        # Use world coordinates rather than the visible list index to anchor blossoms.
+        # Give each planting one stable blade mesh. Stacking two meshes at the
+        # same coordinates makes their fine blades flicker as the camera moves.
+        grass = grass[dist2 < reach**2]
         code = (np.floor(grass[:,0]*31)+np.floor(grass[:,2]*19)).astype('i4')
-        chosen = (dist2 < min(26,radius)**2) & (code%9==0)
+        clumps = code%5==0
+        renderer.batches['grass'] = grass[~clumps]
+        renderer.batches['meadow'] = grass[clumps]
+        chosen = code%29==0
         flowers = grass[chosen]
         flowers[:,9:12] = np.array([(.97,.78,.28), (.98,.93,.75), (.89,.53,.74)])[code[chosen]//9%3]
         renderer.batches['blossom'] = flowers

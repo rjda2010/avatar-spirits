@@ -76,7 +76,11 @@ class PresentationTests(unittest.TestCase):
             return list(r.batches)
         r.upload_instances=upload
         self.assertTrue(cover.upload(r,(120.,0.,142.)))
-        for x,_,z,*rest in r.batches['grass']:
+        grass = {tuple(plant[:3]) for plant in r.batches['grass']}
+        meadow = {tuple(plant[:3]) for plant in r.batches['meadow']}
+        self.assertTrue(grass and meadow)
+        self.assertTrue(grass.isdisjoint(meadow))
+        for x,_,z in grass | meadow:
             if math.hypot(x-120,z-142)<48:
                 self.assertTrue(garden_planted(x,z))
         cover.upload(r,(120.1,0.,142.1))

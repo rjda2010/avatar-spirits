@@ -6,7 +6,7 @@ from engine.cast_models import FACE_DYE
 VERT='''#version 330
 in vec3 in_pos; in vec3 in_normal; in vec3 in_color;in float in_surface;
 in vec3 i_pos; in vec3 i_scale; in float i_yaw; in float i_pitch; in float i_roll; in vec3 i_color; in float i_glow; in float i_alpha;
-uniform mat4 vp;uniform mat4 light_vp;uniform float clock;uniform bool instanced;uniform float wind;
+uniform mat4 vp;uniform mat4 light_vp;uniform float clock;uniform bool instanced;uniform float wind;uniform vec3 grass_view;
 out vec3 normal;out vec3 color;out vec3 world;out float glow;out float alpha;out float material;out float surface;out vec3 local_pos;out vec4 shadow_coord;
 '''+SWIM+MANTLE_MOTION+'''
 void main(){vec3 p=in_pos;vec3 n=in_normal;
@@ -27,6 +27,10 @@ if(i_glow<-.5 && i_glow> -1.5){
  p.x+=tip*gust*(.08+wind*.22);
  p.x+=sin(clock*1.65+i_pos.x*.38+i_pos.z*.29)*tip*.20;
  p.z+=cos(clock*1.4+i_pos.x*.22+i_pos.z*.34)*tip*.11;
+ // Shrink into the ground before the plant leaves the streamed batch.
+ float grassDistance=length(i_pos.xz-grass_view.xy);
+ float fade=1.-smoothstep(grass_view.z-7.,grass_view.z,grassDistance);
+ p*=fade;
 }
 float c=cos(i_yaw),s=sin(i_yaw);p=vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c);n=vec3(n.x*c+n.z*s,n.y,-n.x*s+n.z*c);p+=i_pos;color=in_color*i_color;glow=max(0.,i_glow);alpha=i_alpha;}
 else{color=in_color;glow=0.;alpha=1.;}

@@ -195,44 +195,6 @@ class Renderer:
         self._grove_runes=tuple((x,height(x,z),z,a,2.4+.6*math.sin(i*1.9)) for i,(x,z,a) in enumerate(GROVE_STONES))
         self._landmark_y={lm['id']:height(lm['x'],lm['z']) for lm in LANDMARKS}
         self._bell_y={b['id']:height(b['x'],b['z']) for b in ARCHIVE_BELLS}
-        rng=random.Random(909)
-        instances=[]
-        gx,gz=GROVE_CENTER
-        for i in range(174000):
-            x,z=rng.uniform(-205,205),rng.uniform(-205,205)
-            if biome(x,z) not in ('earth','air') or abs(x-(34+8*math.sin(z*.022)))<5:
-                continue
-            if archive_distance(x,z)<25:continue
-            # Keep the Haven flagstone plaza and house footprints tidy.
-            if (x*x+(z-12)**2<42 or any(abs(x-hx)<3.9 and abs(z-hz)<3.6 for hx,hz in ((-12,15),(12,23),(-13,29)))):
-                continue
-            edge=trail_distance(x,z)
-            patch=math.sin(x*.28+z*.12)*math.cos(z*.20-x*.13)
-            if edge<rng.uniform(1.25,2.12) or patch<-.40 and rng.random()<.67:
-                continue
-            size=rng.uniform(.38,.69)*(.85+.21*patch)
-            shade=rng.uniform(.72,1.10)
-            # Lush emerald tufts in the Whispering Grove, warm sunlit meadow grass elsewhere.
-            if (x-gx)**2+(z-gz)**2<784:
-                color=(.21*shade,.41*shade,.20*shade)
-            else:
-                color=(.32*shade,.415*shade,.182*shade)
-            instances.append((x,height(x,z)-.035,z,size,size,size,rng.random()*math.tau,0.,0.,*color,-1.,1.))
-        self.grass_instances=np.array(instances,dtype='f4')
-        # Bucket grass into 24-unit world cells so each frame only touches the nearby cells.
-        self.grass_cell=24.
-        self.grass_grid={}
-        if len(self.grass_instances):
-            cx=np.floor(self.grass_instances[:,0]/self.grass_cell).astype('i4')
-            cz=np.floor(self.grass_instances[:,2]/self.grass_cell).astype('i4')
-            keys=cx*1024+cz
-            order=np.argsort(keys,kind='stable')
-            sorted_grass=self.grass_instances[order]
-            sorted_keys=keys[order]
-            cuts=np.r_[0,np.flatnonzero(np.diff(sorted_keys))+1,len(sorted_keys)]
-            for s,e in zip(cuts[:-1],cuts[1:]):
-                idx=order[s]
-                self.grass_grid[(int(cx[idx]),int(cz[idx]))]=np.ascontiguousarray(sorted_grass[s:e])
 
     def draw_static(self,view_projection,eye=None,shadow=False):
         # Pebbles and small stones are a separate layer that light presets leave out.
@@ -1008,6 +970,7 @@ class Renderer:
             program['sun_dir'].value = tuple(sun)
         self.prog['weather'] = (sky.cloud,sky.rain,sky.mist)
         self.prog['wind'] = sky.wind
+        self.prog['grass_view'] = (float(camera.target[0]), float(camera.target[2]), self.preset['grass'])
         self.prog['wake'] = (viewer['x'],viewer['z'],min(1.,viewer.get('speed',0.)/6.)) if viewer else (0.,0.,0.)
         self.sky['cover'] = sky.cloud
         self.cloud_map.use(0)
