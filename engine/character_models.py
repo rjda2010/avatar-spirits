@@ -25,12 +25,10 @@ def torso_transform(pose):
 
 MANTLE_MOTION = """
 vec3 mantlePosition(vec3 p,float t) {
-    float loose=smoothstep(.08,1.,2.44-p.y);
-    p.x+=sin(t*2.6+p.y*6.)*.036*loose;
-    p.z+=sin(t*3.+p.x*8.+p.y*3.6)*.052*loose;
-    float fold=sin(t*3.8+p.x*9.+p.y*4.);
-    p.z-=loose*loose*(.12+.05*fold);
-    p.x+=loose*loose*.058*sin(t*2.3+p.y);
+    float loose=smoothstep(.10,1.34,2.44-p.y);
+    float wave=t*2.1+p.y*3.7;
+    p.x+=loose*(.079*sin(wave)+.028*sin(wave*1.7+p.x*4.));
+    p.z-=loose*(.16+.066*cos(wave+p.x*6.)+.041*sin(wave*1.4-p.x*9.));
     return p;
 }
 """
@@ -65,26 +63,29 @@ vec3 mantleDye(vec3 cloth,vec3 p,float surface) {
 
 def travel_mantle():
     """A shoulder cape with a shaped collar, woven border and scalloped hem."""
-    rows=[]
     def point(u,v):
         shoulder=min(v/.21,1.)
-        angle=u*(1.76-.44*v)
-        fold=math.cos(angle*12.+v*2.1)*(.008+.021*v)
-        width=.143+.334*math.sin(shoulder*math.pi/2)+v*.046+fold
-        depth=.156+.137*math.sin(shoulder*math.pi/2)+v*.056+fold
-        y=2.485-v*(1.16+.10*math.cos(angle*2.4)-.08*math.sin(angle*2.1))
-        return math.sin(angle)*width,y,-math.cos(angle)*depth-.038-v*.045
-    for ix in range(36):
-        a,b=ix/18-1,(ix+1)/18-1
-        for iy in range(24):
-            c,d=iy/24,(iy+1)/24
-            edge=iy in (1,21,23) or ix in (0,35)
-            shade=.94+.05*math.cos(ix*.91)
-            color=(1.50,1.25,.90) if edge else (shade,shade,shade)
-            p,q,r,s=point(a,c),point(b,c),point(b,d),point(a,d)
-            triangle(rows,p,q,r,color)
-            triangle(rows,p,r,s,color)
-    return np.array(rows,dtype='f4')
+        angle=u*(1.76-.57*v)
+        fold=math.cos(u*14.+v*1.9)*(.008+.032*v)
+        width=.143+.349*math.sin(shoulder*math.pi/2)+v**2*.134+fold
+        depth=.156+.137*math.sin(shoulder*math.pi/2)+v*.082+fold
+        hem=.14*math.cos(angle*2.4)-.085*math.sin(angle*2.1)+.046*math.sin(9.*u)
+        y=2.485-1.28*v-hem*v**2
+        return math.sin(angle)*width,y,-math.cos(angle)*depth-.038-v*.083
+
+    # Share the tangent frame across the cloth panels, including the gold piping.
+    grid=np.array([[point(i/18-1,j/24) for j in range(25)] for i in range(37)])
+    across,down=np.gradient(grid,axis=(0,1))
+    normals=np.cross(across,down)
+    normals/=np.maximum(1.e-8,np.linalg.norm(normals,axis=-1,keepdims=True))
+    surface=np.concatenate((grid,normals),axis=-1)
+    panels=np.stack([surface[:-1,:-1],surface[1:,:-1],surface[1:,1:],surface[:-1,1:]],axis=2)
+    mesh=np.zeros((36,24,6,10),dtype='f4')
+    mesh[:,:,:,:6]=panels[:,:,[0,1,2,0,2,3]]
+    mesh[:,:,:,6:9]=1.
+    mesh[:,[1,21,23],:,6:9]=(1.55,1.27,.85)
+    mesh[[0,-1],:,:,6:9]=(1.55,1.27,.85)
+    return mesh.reshape(-1,10)
 
 
 def silkwing_mesh():

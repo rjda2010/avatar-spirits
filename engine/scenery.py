@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from engine.geometry import cone, triangle
-from world.terrain import ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, ARCHIVE_COLUMNS, ARCHIVE_LEVEL, height
+from world.terrain import ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, ARCHIVE_COLUMNS, ARCHIVE_LEVEL, biome, height, river_center
 
 
 def terrain_mesh():
@@ -35,6 +35,22 @@ def trail_distance(x, z):
         along = max(0., min(1., (x*dx+(z-12)*dz)/(dx*dx+dz*dz)))
         distance = min(distance, math.hypot(x-along*dx, z-12-along*dz))
     return distance
+
+
+def trail_verges():
+    """Anchor small rock gardens and grass tufts on the same road shoulders."""
+    rng = random.Random(463)
+    for end in ATLAS_LANDMARKS[1:]:
+        dx,dz = end['x'],end['z']-12.
+        length = math.hypot(dx,dz)
+        for step in range(10, int(length)-10, 5):
+            along = (step+rng.uniform(-1.5,1.5))/length
+            across = rng.choice((-1,1))*rng.uniform(2.5,3.2)/length
+            x,z = dx*along-dz*across,12+dz*along+dx*across
+            if biome(x,z) not in ('earth','air') or abs(x-river_center(z))<6:
+                continue
+            if trail_distance(x,z)>2.35:
+                yield x,z
 
 
 def water_court():
@@ -327,12 +343,16 @@ def tree_mesh(x,z,scale,rotation,conifer):
         end = start+horizontal*reach+np.array([0,scale*(.65 if conifer else 1.15),0])
         branch(start,end,.16*scale*(1-i*.057),(.68,.63,.52))
         for j in range(5):
-            center = start+(end-start)*(.50+j*.16)+np.array([0,scale*(.50+j*.11),0])
+            # Dark inner leaves, a broad sunlit crown and a drooping outer spray.
+            tier = (.30,.68,.95,.79,.38)[j]
+            center = start+(end-start)*(.45+j*.20)+np.array([0,scale*tier,0])
             center += np.array([rng.uniform(-.5,.5),rng.uniform(-.35,.35),rng.uniform(-.5,.5)])*scale
             extent = scale*rng.uniform(1.05,1.63)*(1-i*.032)
-            tint = rng.uniform(.76,1.2)*(.83 if conifer else 1.)
+            tint = rng.uniform(.81,1.06)*(.83 if conifer else 1.)*(.74+.36*tier+.018*i)
             card(center,angle+j*.72,extent,extent*.81,tint)
-            card(center,angle+j*.72+1.35,extent*.92,extent*.85,tint)
+            under = center + horizontal*(.24*scale)
+            under[1] -= .36*scale
+            card(under,angle+j*.72+1.35,extent*.92,extent*.77,tint*.83)
     return np.concatenate((*pieces,np.array(foliage,dtype='f4')))
 
 
@@ -344,22 +364,33 @@ def tiled_roof(x,y,z):
     def elevation(px,pz):
         cross = abs(pz)/depth
         hip = max(0.,(abs(px)-2.62)/(width-2.62))
-        fall = max(cross,hip)
-        eave = .19*cross**6+.22*hip**5
+        fall = min(1.,max(cross,hip))
+        eave = .19*cross**6+.22*hip**5+.28*(hip*cross)**3
         return y+1.42*(1-fall)**1.33+eave
 
-    for ix in range(24):
-        a = -width+ix*2*width/24
-        b = a+2*width/24
+    # Share the tile boundaries so the sky cannot show through open seams.
+    def tile(ix,iz):
+        u,v = width*(ix/24-1),depth*(iz/11-1)
+        ridge = .065*(ix%2)+.026*(iz%2)
+        return x+u,elevation(u,v)+ridge,z+v
+
+    grid = [[tile(i,j) for j in range(23)] for i in range(49)]
+    for ix in range(48):
         for iz in range(22):
-            c = -depth+iz*2*depth/22
-            d = c+2*depth/22
-            ridge = .10 if ix%2==0 else .025
-            tint = .87+.10*math.sin(ix*23+iz*15)
-            p,q,r,s = ((x+u,elevation(u,v)+edge,z+v)
-                       for u,v,edge in ((a,c,0),(b,c,ridge),(b,d,ridge+.045),(a,d,.045)))
+            tint = .87+.10*math.sin((ix//2)*23+iz*15)
+            p,q,r,s = grid[ix][iz],grid[ix+1][iz],grid[ix+1][iz+1],grid[ix][iz+1]
             triangle(rows,p,r,q,(tint,.94*tint,.84*tint))
             triangle(rows,p,s,r,(tint,.94*tint,.84*tint))
     mesh = np.array(rows,dtype='f4')
     mesh[:,9] = 9
-    return mesh
+    # The cedar fascia follows the curved roofline, including the raised corners.
+    fascia = []
+    perimeter = ([row[0] for row in grid] + grid[-1][1:] +
+                 [row[-1] for row in grid[-2::-1]] + grid[0][-2::-1])
+    for a,b in zip(perimeter,perimeter[1:]):
+        c,d = (b[0],b[1]-.19,b[2]),(a[0],a[1]-.19,a[2])
+        triangle(fascia,a,b,c,(.74,.56,.40))
+        triangle(fascia,a,c,d,(.62,.45,.32))
+    trim = np.array(fascia,dtype='f4')
+    trim[:,9] = 2
+    return np.concatenate((mesh,trim))

@@ -1,6 +1,7 @@
 """One stable planting per world, streamed to GPU in camera-local batches."""
 from math import floor
 import numpy as np
+from engine.scenery import trail_verges
 from world.gardens import VALLEY
 from world.terrain import ARCHIVE, ATLAS_LANDMARKS, GROVE_CENTER, biome, garden_planted, height
 
@@ -12,6 +13,13 @@ STREAM_MARGIN = 2
 def sow(count=174000):
     rng = np.random.default_rng(909)
     x,z = rng.uniform(-205.,205.,(2,count))
+    # Sow shoulder tufts before the common path, building and water exclusions.
+    verges = np.asarray(list(trail_verges()))
+    if verges.size:
+        offsets = rng.uniform(-.62,.62,(len(verges),6,2))
+        verge_x,verge_z = (verges[:,None,:]+offsets).reshape(-1,2).T
+        x,z = np.concatenate((x,verge_x)),np.concatenate((z,verge_z))
+        count = len(x)
     keep = (np.abs(x-34.-8.*np.sin(z*.022)) > 5.)
     keep &= (x-ARCHIVE['x'])**2+(z-ARCHIVE['z'])**2 >= 625.
     keep &= (x+45.)**2+(z-166.)**2 >= 225.

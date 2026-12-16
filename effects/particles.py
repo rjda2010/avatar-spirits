@@ -11,7 +11,7 @@ from config import ELEMENTS
 from world.terrain import height, biome, river_center
 
 # Base particle budgets per event; scaled by the graphics preset's density.
-COUNTS={'cast':12,'hit':16,'hurt':12,'defeat':42,'nova':75,'dash':20,'enemy_attack':36,'pickup':25,'level':70,
+COUNTS={'cast':12,'hit':24,'hurt':12,'defeat':42,'nova':75,'dash':20,'enemy_attack':36,'pickup':25,'level':70,
         'archive_bell':84,'archive_impact':36,'flight_gate':28,'perfect_dodge':22,'counterstrike':50,
         'resonance':64,'element_combo':40,'wall_block':17}
 FIRE=((1.,.42,.06),(1.,.62,.12),(1.,.28,.03))
@@ -69,7 +69,7 @@ class Effects:
         if 'x' not in e:return
         if e.get('burn'):return
         if k in ('nova','cast','enemy_attack','dash','defeat','level','archive_bell','archive_impact','perfect_dodge','counterstrike',
-                 'hit','block','whiff','stagger'):
+                 'hit','block','whiff','stagger','element_combo'):
             long=k=='nova' and e.get('art')=='ultimate'
             duration=1.6 if long else (1.2 if k=='nova' else ({'hit':.42,'block':.5,'whiff':.55,'stagger':.8}.get(k,.65)))
             self.spells.append({**e,'life':duration,'duration':duration,'color':color})
@@ -85,6 +85,25 @@ class Effects:
         budget = int(1600*max(.35,self.density))
         if len(self.particles)>budget:
             del self.particles[:-budget]
+
+    def impact_lights(self):
+        """A brief pulse at the point of contact, synced with the impact sprites."""
+        lights = []
+        for spell in reversed(self.spells):
+            if spell['kind'] not in ('hit', 'counterstrike', 'element_combo'):
+                continue
+            heavy = spell['kind'] != 'hit' or spell.get('finisher') or spell.get('value',0) >= 60
+            age = spell['duration'] - spell['life']
+            remaining = 1. - age / (.25 if heavy else .16)
+            if remaining <= 0.:
+                continue
+            x, z = spell['x'], spell['z']
+            power = (4.8 if heavy else 3.4) * remaining**2
+            color = tuple(channel * power for channel in spell['color'])
+            lights.append((x, height(x,z) + 1.55, z, 9. if heavy else 6., color))
+            if len(lights) == 4:
+                break
+        return lights
 
     def burst_whiff(self,e,count,color,el):
         """A missed art fizzles out softly: smoke, drips, dust or a dying breeze."""
@@ -122,8 +141,8 @@ class Effects:
                 self.emit(x,ground+rng.uniform(1.7,2.2),z,math.sin(yaw+spread)*speed,rng.uniform(-.4,1.2),math.cos(yaw+spread)*speed,
                           rng.uniform(.18,.38),rng.choice(FIRE),rng.uniform(.10,.20),'fire','ember')
                 continue
-            style='spark' if i%3==0 else ('smoke' if i%7==0 else 'ember')
-            speed=rng.uniform(2,8) if style=='spark' else rng.uniform(.6,3.)
+            style='spark' if i%3==0 else ('smoke' if i%5==0 else 'ember')
+            speed=rng.uniform(3,10) if style=='spark' else rng.uniform(.6,3.)
             up=rng.uniform(2.,6.) if style!='smoke' else rng.uniform(.6,1.6)
             self.emit(x,ground+rng.uniform(.2,1.8),z,math.sin(a)*speed,up,math.cos(a)*speed,
                       rng.uniform(.25,.9) if style!='smoke' else rng.uniform(.9,1.6),rng.choice(FIRE),
@@ -133,9 +152,9 @@ class Effects:
         rng=self.rng
         for i in range(count):
             a,x,z,ground=self._origin(e,k)
-            if i%6==0:
-                self.emit(x,ground+rng.uniform(.3,1.8),z,math.sin(a)*.6,rng.uniform(.2,.8),math.cos(a)*.6,
-                          rng.uniform(.6,1.2),rng.choice(WATER),rng.uniform(.35,.6),'water','mist')
+            if i%4==0:
+                self.emit(x,ground+rng.uniform(.3,1.8),z,math.sin(a)*1.5,rng.uniform(.2,.8),math.cos(a)*1.5,
+                          rng.uniform(.6,1.2),rng.choice(WATER),rng.uniform(.42,.70),'water','mist')
             elif e.get('art') in ('lance','freeze') and i%2==0:
                 self.emit(x,ground+rng.uniform(.5,2.4),z,math.sin(a)*rng.uniform(.5,2.),rng.uniform(-.3,1.),math.cos(a)*rng.uniform(.5,2.),
                           rng.uniform(.4,.9),(.80,.96,1.),rng.uniform(.05,.10),'water','frost')
@@ -152,9 +171,10 @@ class Effects:
                 self.emit(x,ground+rng.uniform(.1,.6),z,math.sin(a)*rng.uniform(.4,1.8),rng.uniform(.2,1.),math.cos(a)*rng.uniform(.4,1.8),
                           rng.uniform(.9,1.7),rng.choice(EARTH),rng.uniform(.4,.85),'earth','dust')
             else:
-                speed=rng.uniform(1.5,6.)
+                size=rng.uniform(.20,.33) if i%5==0 else rng.uniform(.06,.17)
+                speed=rng.uniform(1.5,6.) * (1.-size)
                 self.emit(x,ground+rng.uniform(.1,1.2),z,math.sin(a)*speed,rng.uniform(4.,9.),math.cos(a)*speed,
-                          rng.uniform(.7,1.3),rng.choice(EARTH),rng.uniform(.07,.22),'earth','chunk')
+                          rng.uniform(.7,1.3),rng.choice(EARTH),size,'earth','chunk')
 
     def burst_air(self,e,k,count):
         rng=self.rng

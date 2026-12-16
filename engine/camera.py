@@ -168,6 +168,8 @@ class Camera:
         self.eye = np.array([0., 6., 12.])
         self.vp = np.eye(4, dtype='f4')
         self.shake = 0.
+        self.impact_at = -1.
+        self.impact_strength = 0.
         self.motion = True
         self.lead = 0.
         self.boom_distance = self.distance
@@ -197,6 +199,8 @@ class Camera:
         self.boom_distance = self.clear_distance = self.distance
         self.lift = 0.
         self.shake = 0.
+        self.impact_at = -1.
+        self.impact_strength = 0.
         self.lead = 0.
 
     def update(self, p, dt, aspect, time):
@@ -240,7 +244,9 @@ class Camera:
             eye[0] += math.sin(time * 84) * self.shake * .07
             eye[1] += math.cos(time * 71) * self.shake * .05
         self.eye = eye
-        fov = 61. + (5. * self.lead if self.motion else 0.)
+        # A short lens push on a confirmed heavy hit, then ease back towards the sprint FOV.
+        pulse = max(0., 1.-(time-self.impact_at)/.19)**2 * self.impact_strength
+        fov = 61. + (5. * self.lead - 1.65 * pulse if self.motion else 0.)
         self.vp = perspective(math.radians(fov), aspect) @ look_at(eye, self.target)
 
     def project(self, x, y, z, w, h):

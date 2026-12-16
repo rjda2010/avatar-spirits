@@ -164,6 +164,14 @@ def _boulder(r, x, y, z, dx, dz, yaw, s, t, seed):
     spin = t * 11. + seed
     size = .52
     r.add('boulder', (x, y, z), (size, size * .82, size * .9), ROCK, yaw + seed, pitch=spin, roll=spin * .55)
+    # Amber mineral splinters peel away from the rolling core.
+    for i in range(_count(r, 7)):
+        angle = spin + i * GOLDEN
+        radius = .43 + .26 * _hash(i + seed)
+        side = radius * math.cos(angle)
+        trail = .15 + .18*i
+        point = (x - dx*trail + dz*side, y + radius*math.sin(angle), z - dz*trail - dx*side)
+        r.add('shard', point, (.04,.12,.04), (1.,.61,.16), yaw, pitch=angle, glow=.65)
     for i in range(_count(r, 4)):
         k = .55 + i * .5
         jitter = (_hash(seed + i) - .5) * .5
@@ -175,6 +183,15 @@ def _boulder(r, x, y, z, dx, dz, yaw, s, t, seed):
 
 def _fireball(r, x, y, z, dx, dz, t, seed):
     r.add('sphere', (x, y, z), (.17, .17, .17), (1., .82, .45), glow=1.)
+    r.sprites.add((x+dx*.22,y,z+dz*.22), (.63,.49), (1.,.77,.35), SPARK, .96)
+    # The whorl expands and cools away from the hot inner jet.
+    for i in range(_count(r, 12)):
+        angle = t*10. + seed - i*1.14
+        trail = i*.19
+        radius = .18 + trail*.13
+        side = math.sin(angle)*radius
+        point = (x-dx*trail+dz*side, y+radius*math.cos(angle), z-dz*trail-dx*side)
+        r.sprites.add(point, (.11,.13), (1.,.60-.16*trail,.065), SPARK, .94-.29*trail)
     for i in range(_count(r, 7)):
         k = i * .26
         wob = math.sin(t * 23 + i * 1.9 + seed) * .07
@@ -187,6 +204,8 @@ def _water_orb(r, x, y, z, dx, dz, yaw, t, seed):
     wobble = math.sin(t * 19 + seed) * .06
     r.add('sphere', (x, y, z), (.30 + wobble, .30 - wobble, .52), WATER, yaw, glow=.35)
     r.add('ring', (x, y, z), (.42, .42, .55), (.62, .90, 1.), yaw, glow=.45, roll=t * 9.)
+    r.add('ring', (x-dx*.29,y,z-dz*.29), (.46,.46,.39), ICE, yaw, pitch=.68, roll=-t*8., glow=.66)
+    r.sprites.add((x-dx*.95,y,z-dz*.95), (.84,.63), WATER, DUST, .39)
     for i in range(_count(r, 7)):
         k = .35 + i * .22
         a = t * 14 + i * 2.1 + seed
@@ -199,6 +218,9 @@ def _ice_lance(r, x, y, z, dx, dz, yaw, t, seed):
     # Pitch pi/2 turns the cone's tip along the direction of flight.
     r.add('shard', (x, y, z), (.17, 1.05, .17), ICE, yaw, glow=.55, pitch=math.pi / 2, roll=t * 5.)
     r.add('shard', (x - dx * .6, y, z - dz * .6), (.26, .45, .26), (.62, .86, 1.), yaw, glow=.4, pitch=-math.pi / 2, roll=-t * 5.)
+    for i in range(_count(r, 4)):
+        offset = 1. + i*.49
+        r.sprites.add((x-dx*offset,y,z-dz*offset), (.41+i*.14,.38+i*.12), ICE, DUST, .43-i*.09)
     for i in range(_count(r, 6)):
         k = .8 + i * .35
         side = (_hash(seed + i * 3) - .5) * .5
@@ -207,6 +229,12 @@ def _ice_lance(r, x, y, z, dx, dz, yaw, t, seed):
 
 
 def _air_ball(r, x, y, z, dx, dz, t, seed):
+    yaw = math.atan2(dx, dz)
+    for i in range(_count(r, 3)):
+        offset = .52*i
+        radius = .30 + .18*i
+        r.add('ring', (x-dx*offset,y,z-dz*offset), (radius,radius*.76,.24),
+              (.58,1.,.84), yaw, pitch=.28, roll=t*8.+i*1.4, glow=.57-i*.14)
     r.sprites.add((x, y, z), (.8, .8), WIND, SWIRL, .8)
     r.sprites.add((x - dx * .5, y, z - dz * .5), (1.05, 1.05), WIND, SWIRL, .35)
     perp = (dz, -dx)
@@ -254,6 +282,11 @@ def spells(r, items, t):
             radius = spell.get('radius', 2) * (.18 + .82 * progress)
             r.add('flat_ring', (x, max(y, ARCHIVE_LEVEL) + .18, z), (radius, .22, radius),
                   (.47, .93, .83) if kind == 'archive_bell' else (1., .63, .24), glow=1. - progress * .45)
+        elif kind == 'element_combo':
+            burst = max(0., 1.-age/.23)
+            if burst:
+                r.sprites.add((x,y+1.6,z), (2.8, .36), spell['color'], STREAK, burst)
+                r.sprites.add((x,y+1.6,z), (.54, 1.22), spell['color'], SPARK, burst)
         elif kind == 'hit':
             _impact(r, spell, x, y, z, progress, el, t)
         elif kind == 'block':
@@ -690,17 +723,22 @@ def particles(r, items, t):
             r.sprites.add(pos, (size * 1.6, size * 3.0), p[8], FLAME, min(1, p[6] * 3))
         elif style == 'spark':
             r.sprites.add(pos, (size, size * 2.5), (1., .7, .3), SPARK, min(1, p[6] * 3))
+            if r.preset['effects'] >= .8:
+                for i in (1,2,3):
+                    trail = (p[0]-p[3]*i*.012,p[1]-p[4]*i*.012,p[2]-p[5]*i*.012)
+                    r.sprites.add(trail, (size,size), p[8], SPARK, life*(1.-i*.24))
         elif style == 'smoke':
-            grow = size * (1. + (1 - life) * 2.5)
-            r.sprites.add(pos, (grow * 2.5, grow * 2.5), (.2, .2, .2), SMOKE, life)
+            grow = size * (1. + (1 - life) * 3.2)
+            r.sprites.add(pos, (grow * 3., grow * 2.8), (.2, .2, .2), SMOKE, life)
         elif style == 'drop':
             r.sprites.add(pos, (size * .8, size * 1.6), p[8], DROP, min(1, p[6] * 3))
         elif style == 'mist':
-            r.sprites.add(pos, (size * 2, size * 2), p[8], DUST, life * .35)
+            grow = size * (2.9 - life)
+            r.sprites.add(pos, (grow, grow*.69), p[8], DUST, life * .41)
         elif style == 'frost':
             r.sprites.add(pos, (size, size), p[8], SPARK, life)
         elif style == 'chunk':
-            r.add('boulder', pos, (p[9], p[9] * .8, p[9] * .9), p[8], p[9] * 40, pitch=t * 9 + p[9] * 30, roll=t * 6)
+            r.add('boulder', pos, (size, size * .8, size * .9), p[8], p[9] * 40, pitch=t * 9 + p[9] * 30, roll=t * 6)
         elif style == 'dust':
             grow = p[9] * (1. + (1 - life) * 1.6)
             r.sprites.add(pos, (grow * 2, grow * 1.6), p[8], DUST, life * .7)

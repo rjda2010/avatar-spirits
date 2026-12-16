@@ -8,7 +8,7 @@ from world.combat import NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS, impact_radius, wi
 from world.grove import GUARDIAN_ID
 from world.flight import COURSES, GATE_RADIUS, UPDRAFTS
 from world.terrain import collectible_available,height,biome,PROPS,LANDMARKS,ATLAS_LANDMARKS,ARCHIVE,ARCHIVE_BELLS,ARCHIVE_CACHE,ARCHIVE_LEVEL,archive_distance,ferry_channel
-from world.terrain import (HAVEN_TOWER,HAVEN_WELL,HAVEN_NORTH_GATE,GROVE_GATE,
+from world.terrain import (ARCHIVE_COLUMNS, HAVEN_TOWER,HAVEN_WELL,HAVEN_NORTH_GATE,GROVE_GATE,
                            GROVE_TREES,GROVE_STONES,GROVE_CENTER,GROVE_APPROACH,ROUTE_LANTERNS,gate_posts)
 from effects.sprites import SpriteRenderer
 from player.animation import BendingAnimator, DURATIONS, RELEASE
@@ -53,7 +53,7 @@ QUALITY_PRESETS['ultra'] = dict(QUALITY_PRESETS['high'], label='Ultra', scale=1.
                                 shadow=4096, grass=62, effects=1.2)
 QUALITY_DESCRIPTIONS = {
     'ultra': '150% van de schermresolutie met extra scherpe schaduwen, meer gras en meer deeltjes. Voor krachtige videokaarten.',
-    'high': 'Alles aan: waterreflecties, zware schaduwen, dichte grasvelden, mist en sterke bloom.',
+    'high': 'Waterreflecties, zachte schaduwen, dichte grasvelden, dieptemist en lichtgloed.',
     'medium': 'Iets lagere resolutie en schaduwen, minder gras. Goede balans voor de meeste laptops.',
     'low': 'Lagere 3D-resolutie, simpele nabewerking, weinig gras. Voor oudere of zwakke pc\'s.',
     'minimal': 'Halve resolutie, geen schaduwen, geen gras of mist. Voor heel zwakke pc\'s en onboard graphics.',
@@ -103,6 +103,7 @@ class Renderer:
         self.rw=max(320,int(w*self.preset['scale']));self.rh=max(200,int(h*self.preset['scale']))
         self.prog=self.ctx.program(vertex_shader=VERT,fragment_shader=FRAG);self.sprites=SpriteRenderer(self.ctx)
         self.meshes={'cube':cube(),'grass':grass_mesh(),'cone':cone(),'cylinder':cone(sides=14,top=1),'sphere':sphere(24,14),'ring':ring(),'water_pool':cone(sides=48,top=1)}
+        self.meshes['water_pool'][:,9] = 38.
         self.meshes.update(meadow=valley.meadow(), blossom=valley.blossom(), small_orb=sphere(10,6))
         self.meshes['moth_wing'] = star_scene.wing()
         self.meshes.update(garments())
@@ -152,7 +153,8 @@ class Renderer:
         self.prog['reflected_scene']=6;self.prog['opaque_depth']=7;self.prog['reflections']=False
         self.hdr=None;self.shadow=None
         self.build_targets()
-        self.white=self.ctx.texture((1,1),1,data=b'\xff')
+        # Detached depth sampler for the pass that writes to the real shadow map.
+        self.empty_shadow = self.ctx.depth_texture((1,1))
         self.cloud_map = weather.cloud_texture(self.ctx)
         self.sky['cloud_map'] = 0
         self.precipitation = weather.Precipitation(self.ctx)
@@ -160,6 +162,8 @@ class Renderer:
         self.load_materials()
         self.prog['trail_ends'].write(np.array([(place['x'],place['z']-12) for place in ATLAS_LANDMARKS[1:]],dtype='f4').tobytes())
         self.prog['archive_land'].value=(ARCHIVE['x'],ARCHIVE_LEVEL,ARCHIVE['z'])
+        columns = [(x,z,r+.27) for x,z,r,_ in ARCHIVE_COLUMNS]
+        self.prog['water_columns'].write(np.array(columns,dtype='f4').tobytes())
         for program in (self.prog,self.sky,self.volumetric_program):
             program['sun_dir'].value=tuple(SUN_DIRECTION)
 
@@ -288,9 +292,11 @@ class Renderer:
             self.hdr=self.ctx.texture((rw,rh),4,dtype='f2');self.hdr.filter=(moderngl.LINEAR,moderngl.LINEAR);self.hdr.repeat_x=False;self.hdr.repeat_y=False
             self.depth=self.ctx.depth_renderbuffer((rw,rh));self.scene=self.ctx.framebuffer([self.hdr],self.depth)
             self.reflection_color=self.ctx.texture((rw,rh),4,dtype='f2');self.reflection_color.filter=(moderngl.LINEAR,moderngl.LINEAR)
+            self.reflection_color.repeat_x = self.reflection_color.repeat_y = False
             self.reflection_depth=self.ctx.depth_texture((rw,rh));self.reflection_depth.compare_func='';self.reflection_depth.repeat_x=False;self.reflection_depth.repeat_y=False
             self.reflection_fbo=self.ctx.framebuffer([self.reflection_color],self.reflection_depth)
             self.volumetric=self.ctx.texture((max(1,rw//4),max(1,rh//4)),4,dtype='f2');self.volumetric.filter=(moderngl.LINEAR,moderngl.LINEAR)
+            self.volumetric.repeat_x = self.volumetric.repeat_y = False
             self.volumetric_fbo=self.ctx.framebuffer([self.volumetric])
         # Without fog the atmosphere buffer is simply black, so clear it once.
         self.volumetric_fbo.use();self.ctx.clear(0.,0.,0.,0.)
@@ -298,7 +304,10 @@ class Renderer:
         if self.shadow is None or self.shadow.width!=size:
             if self.shadow is not None:
                 self.shadowfbo.release();self.shadow.release()
-            self.shadow=self.ctx.depth_texture((size,size));self.shadow.compare_func='';self.shadow.repeat_x=False;self.shadow.repeat_y=False
+            self.shadow = self.ctx.depth_texture((size,size))
+            self.shadow.compare_func = '<='
+            self.shadow.filter = (moderngl.LINEAR,moderngl.LINEAR)
+            self.shadow.repeat_x = self.shadow.repeat_y = False
             self.shadowfbo=self.ctx.framebuffer(depth_attachment=self.shadow)
             self.shadowfbo.use();self.ctx.clear(depth=1.)
         self.reflection_color.use(6);self.reflection_depth.use(7)
@@ -326,15 +335,11 @@ class Renderer:
         self.build_targets()
 
     def resize(self,w,h):
-        w,h=max(640,int(w)),max(400,int(h))
-        if (w,h)==(self.w,self.h):return
-        self.w,self.h=w,h
-        self.final_frame.release()
-        self.final_frame=self.ctx.framebuffer(self.ctx.renderbuffer((w,h),components=4))
-        self.rw=max(320,int(w*self.preset['scale']));self.rh=max(200,int(h*self.preset['scale']))
-        self.build_targets()
+        self.resize_output((max(640,int(w)),max(400,int(h))))
 
     def build_world(self):
+        from engine.scenery import trail_verges
+
         env_meshes={**self.meshes,'sphere':sphere(12,8),**{f'crag{i}':crag_mesh(156+i) for i in range(4)}}
         terrain=terrain_mesh();pieces=[];detail=[]
         def add(kind,x,y,z,s,col,yaw=0,material=0,into=None):
@@ -374,6 +379,16 @@ class Renderer:
             add('cube',hx,y+1.6,hz-2.73,(.7,1.3,.08),(.39,.30,.21),material=2)
             pieces.append(tiled_roof(hx,y+3.56,hz))
             wood=(.51,.42,.34)
+            bronze=(.78,.49,.21)
+            add('cube',hx,y+5.02,hz,(2.75,.115,.15),wood,material=2)
+            for side in (-1,1):
+                add('cube',hx+side*2.7,y+5.12,hz,(.17,.16,.18),bronze,material=7)
+                for corner in (-1,1):
+                    add('sphere',hx+side*3.71,y+4.22,hz+corner*3.44,
+                        (.125,.145,.125),bronze,material=7)
+                for beam in (-2.85,-1.9,-.95,0,.95,1.9,2.85):
+                    add('cube',hx+beam,y+3.42,hz+side*3.02,(.09,.11,.39),wood,material=2)
+                    add('cube',hx+beam,y+3.42,hz+side*3.42,(.085,.08,.025),bronze,material=7)
             for sx in (-2.93,-.81,.81,2.93):
                 for side in (-1,1):
                     add('cube',hx+sx,y+1.8,hz+side*2.75,(.10,1.72,.12),wood,material=2)
@@ -439,6 +454,13 @@ class Renderer:
             rotation=rng.random()*math.tau
             if not ferry_channel(x,z):
                 add(f'crag{i%4}',x,height(x,z)+.09,z,(width,width*.62,width*.83),(.47,.44,.42),rotation,4,into=detail)
+        # A low, chipped profile reads as gravel without creating new obstacles.
+        env_meshes['pebble']=cone(7,top=.54)
+        for x,z in trail_verges():
+            for size in (.24,.14,.08):
+                px,pz=x+rng.uniform(-.39,.39),z+rng.uniform(-.39,.39)
+                add('pebble',px,height(px,pz),pz,(size,size*.47,size*.74),
+                    (.85,.79,.69),rng.random()*math.tau,4,into=detail)
         # Hanging lanterns, wood overhangs and stone thresholds.
         for hx,hz in [(-12,15),(12,23),(-13,29)]:
             y=height(hx,hz)
@@ -622,7 +644,7 @@ class Renderer:
                 elif col==robe or col==trim:glow=-3
                 elif col==hair:glow=-11
             self.add(kind,(x+lx*cs+lz*sn,y+ly,z-lx*sn+lz*cs),scale,col,angle,glow,pitch=pitch,roll=roll)
-        def bone(a,b,width,col):
+        def bone(a,b,width,col,glow=0):
             ax,ay,az = pose.point(a)
             bx,by,bz = pose.point(b)
             dx,dy,dz = bx-ax,by-ay,bz-az
@@ -630,7 +652,7 @@ class Renderer:
             center = ((ax+bx)*.5,(ay+by)*.5,(az+bz)*.5)
             pitch = math.asin(dz/max(.0001,length))
             roll = math.atan2(-dx,dy)
-            part('sleeve',*center,(width,length*.5,width),col,pitch=pitch,roll=roll,raw=True)
+            part('sleeve',*center,(width,length*.5,width),col,glow,pitch=pitch,roll=roll,raw=True)
         for side in [-1,1]:
             joints=pose.joints[side];hip,knee,ankle=joints['hip'],joints['knee'],joints['ankle']
             bone(hip,knee,.168,dark);bone(knee,ankle,.133,dark)
@@ -648,7 +670,7 @@ class Renderer:
         flutter=math.sin(t*7)*.08+abs(math.sin(p.get('gait',0)))*.10 if p.get('moving') else math.sin(t*2)*.025
         part('coat_tail',0,0,0,(1.,1.,1.),robe,roll=flutter*.35)
         part('sash',0,0,0,(1.,1.,1.),trim)
-        part('sphere',-.30,1.49,-.086,(.083,.14,.092),(.37,.28,.21))
+        part('sphere',-.30,1.49,-.086,(.083,.14,.092),(.37,.28,.21),glow=-12)
         if crossing.stage(c)=='done':
             part('sleeve',.29,1.49,-.116,(.012,.094,.012),(.39,.32,.19),roll=-.16)
             if crossing.ending(c)=='watch':
@@ -661,14 +683,35 @@ class Renderer:
         if el in ('earth','fire'):
             for side in [-1,1]:
                 part('sphere',side*.385,2.22,-.012,(.206,.111,.221),(.33,.32,.26) if el=='earth' else (.36,.24,.16),glow=-5)
+        accent=ELEMENTS[el]['accent']
         for side in [-1,1]:
             j=pose.joints[side]
             bone(j['shoulder'],j['elbow'],.155,robe);bone(j['elbow'],j['hand'],.112,robe)
             part('sphere',*j['elbow'],(.122,.107,.111),robe)
-            cuff=tuple(j['elbow'][i]*.17+j['hand'][i]*.83 for i in range(3))
-            bone(cuff,j['hand'],.116,trim)
+            cuff=tuple(j['elbow'][i]*.20+j['hand'][i]*.80 for i in range(3))
+            if not npc:
+                brace=tuple(j['elbow'][i]*.58+j['hand'][i]*.42 for i in range(3))
+                bone(brace,cuff,.131,(.32,.19,.12),glow=-12)
+                bone(cuff,j['hand'],.127,(.86,.58,.29),glow=-5)
+            else:
+                bone(cuff,j['hand'],.116,trim)
             hand=j['hand'];part('sphere',hand[0],hand[1]-.043,hand[2]+.01,(.076,.096,.064),skin)
             part('sphere',hand[0]-side*.053,hand[1]-.04,hand[2]+.040,(.028,.061,.032),skin,roll=side*.40)
+            if not npc and not p.get('gliding') and p.get('hp',1)>0:
+                # Set a jewel on each outer wrist. The fragments lift away on release.
+                power=pose.aura
+                part('sphere',cuff[0]+side*.12,cuff[1],cuff[2]-.028,
+                     (.055,.07,.07),accent,glow=.34+.54*power)
+                if power>.05 or (side==1 and not p.get('moving')):
+                    for i in range(3):
+                        phase=t*2.7+side*i*math.tau/3.
+                        orbit=.13+.22*power
+                        px=hand[0]+side*.21+math.cos(phase)*orbit
+                        py=hand[1]+.08+math.sin(phase)*orbit
+                        pz=hand[2]+.36*power+.09*math.cos(phase)
+                        size=.027+.04*power
+                        part('shard',px,py,pz,(size,2.2*size,size),accent,
+                             glow=.46+.47*power,roll=phase)
             if pose.aura>.05:
                 size=.07+pose.aura*.10
                 if el=='fire':part('cone',hand[0],hand[1],hand[2]+.10,(size,size*1.7,size),trim,1)
@@ -827,7 +870,8 @@ class Renderer:
         color=(.56,.55,.49) if enemy['flash']>0 else (.15,.32,.34)
         part('veil',0,2.45,0,(2.15,2.55,1.64),color)
         part('spirit_mask',0,4.28,.65,(1.14,1.18,.63),(.87,.77,.62))
-        part('ring',0,3.21,1.03,(.88,.87,.40),bronze,.29)
+        part('ring',0,3.21,1.03,(.88,.87,.40),bronze,-5)
+        part('ring',0,3.21,1.06,(.73,.72,.26),glow,.47)
         part('sphere',0,3.18,1.13,(.32,.32,.22),glow,.95)
         for side in (-1,1):
             part('sphere',side*.34,4.47,1.07,(.14,.051,.12),glow,.95,side*.20)
@@ -873,10 +917,11 @@ class Renderer:
         part('spirit_mask',0,4.55-.4*sag,.75,(1.25,1.2,.75),(.66,.62,.52))
         for side in (-1,1):
             part('sphere',side*.38,4.75-.4*sag,1.18,(.15,.06,.12),eye,glow=1.,roll=side*.2)
-            # Antler branches, raised during a windup.
-            for j in range(3):
-                part('cone',side*(.7+j*.45),5.5+j*.55+charge*.6-.5*sag,.2-j*.15,(.16,.9-j*.18,.16),(.33,.27,.20),
-                     roll=side*(.55+j*.25+charge*.3))
+            antler='antler_left' if side<0 else 'antler_right'
+            part(antler,side*.54,5.08-.4*sag,.52,(1.,1.+.18*charge,1.),(.55,.41,.25),
+                 roll=side*(.18*charge-.10*sag))
+            part('ring',side*.54,5.08-.4*sag,.52,(.30,.30,.67),(.84,.59,.31),
+                 glow=-5,pitch=math.pi/2,roll=-side*.50)
             # Root arms sweep forward while charging.
             reach=.6+charge*1.4
             part('veil',side*2.25,2.4+charge*.9,reach,(.7,1.4,.6),bark,roll=side*(.35+charge*.5))
@@ -951,7 +996,9 @@ class Renderer:
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
         self.scene.depth_mask=False
+        self.prog['transparent_pass'] = True
         self.flush()
+        self.prog['transparent_pass'] = False
         self.scene.depth_mask=True
         self.ctx.disable(moderngl.BLEND)
 
@@ -985,7 +1032,7 @@ class Renderer:
         if viewer and -86. < viewer['x'] < 17. and viewer['z'] > 44.:
             fade = min(17.-viewer['x'], viewer['x']+86., viewer['z']-44.)
             dusk = max(dusk, .95*min(1.,fade/18.))
-        shadows = np.zeros((8,4),dtype='f4')
+        shadows = np.zeros((12,4),dtype='f4')
         actors = [(p['x'], p['z'], p['y'], .85) for p in snapshot['players'] if not p.get('moon_flying')]
         if viewer and math.hypot(viewer['x']-120., viewer['z']-142.)<70.:
             from world.gardens import resident
@@ -997,7 +1044,7 @@ class Renderer:
         actors.extend((e['x'],e['z'],height(e['x'],e['z']),2.2 if e['kind'] in ('boss','final') else 1.)
                       for e in snapshot['enemies'] if e['hp']>0)
         actors.sort(key=lambda a: (a[0]-camera.target[0])**2 + (a[1]-camera.target[2])**2)
-        for i,actor in enumerate(actors[:8]):
+        for i,actor in enumerate(actors[:len(shadows)]):
             shadows[i] = actor
         self.prog['contact'].write(shadows.tobytes())
         self.prog['dusk']=dusk
@@ -1028,16 +1075,19 @@ class Renderer:
         if getattr(camera,'portrait',False):
             eye=camera.eye
             candidates.append((eye[0]+.72,eye[1]+.63,eye[2]-.38,5.1,(.94,.87,.79)))
-        for x,y,z in self._haven_lamps:candidates.append((x,y+3.8,z,9.,(1.,.53,.20)))
+        # A fourth color component marks lanterns with a downward pool of light.
+        lamp_color = (1.42,.61,.18,1.)
+        for x,y,z in self._haven_lamps:
+            candidates.append((x,y+3.8,z,9.,lamp_color))
         tx,ty,tz=self._tower_pos
         candidates.append((tx,ty+8.75,tz,19.,(1.,.64,.26)))
         for lx,ly,lz in self._route_lamps:
-            if near(lx,lz,65):candidates.append((lx,ly+1.7,lz,8.5,(1.,.56,.22)))
+            if near(lx,lz,65):candidates.append((lx,ly+1.7,lz,6.,lamp_color))
         grove_restored='grove' in snapshot['quest']['seals']
         for gx,gy,gz,is_grove in self._gate_lamps:
             if near(gx,gz,65):
                 col=(.40,.92,.72) if (is_grove and grove_restored) else ((.68,.32,.92) if is_grove else (1.,.55,.20))
-                candidates.append((gx,gy+3.65,gz,9.,col))
+                candidates.append((gx,gy+3.65,gz,9.,(*col,1.)))
         for lm in LANDMARKS:
             ly=self._landmark_y[lm['id']]
             candidates.append((lm['x'],ly+2.7,lm['z'],12.,(.55,.28,.85) if lm['id'] not in snapshot['quest']['seals'] and lm['kind']!='village' else (1.,.70,.30)))
@@ -1045,7 +1095,7 @@ class Renderer:
         for bell in ARCHIVE_BELLS:
             x,z=bell['x'],bell['z']
             lit=bell['id'] in archive['bells']
-            candidates.append((x,height(x,z)+1.35,z,10.,(.25,.86,.76) if lit else (.63,.37,.15)))
+            candidates.append((x,self._bell_y[bell['id']]+1.35,z,10.,(.25,.86,.76) if lit else (.63,.37,.15)))
         for projectile in snapshot['projectiles']:
             if projectile['element'] in ('water','fire','air','earth'):
                 color = ELEMENTS[projectile['element']]['accent']
@@ -1055,21 +1105,36 @@ class Renderer:
                 color = ELEMENTS[spell['element']]['accent']
                 power = min(1., spell['life']*2.7)
                 candidates.append((spell['x'],height(spell['x'],spell['z'])+2.,spell['z'],8.,tuple(c*power*1.6 for c in color)))
-            if spell.get('element')=='fire':
+            if spell.get('element')=='fire' and spell['kind'] not in ('hit','counterstrike','element_combo'):
                 lightning=spell.get('art')=='ultimate'
                 candidates.append((spell['x'],height(spell['x'],spell['z'])+(4. if lightning else 1.2),spell['z'],18. if lightning else 10.,(.45,.62,1.4) if lightning else (1.,.30,.045)))
-        candidates.sort(key=lambda l:(l[0]-float(camera.target[0]))**2+(l[2]-float(camera.target[2]))**2)
-        lights=candidates[:6];self.prog['local_lights'].write(np.array([l[:4] for l in lights],dtype='f4').tobytes());self.prog['light_colors'].write(np.array([l[4] for l in lights],dtype='f4').tobytes())
+        # Reserve two slots for nearby impacts so dense lantern groups cannot hide a hit.
+        cx,cz = float(camera.target[0]),float(camera.target[2])
+        def distance2(light):
+            return (light[0]-cx)**2 + (light[2]-cz)**2
+        flashes = [light for light in effects.impact_lights() if distance2(light)<24**2]
+        lights = sorted(flashes,key=distance2)[:2]
+        candidates.sort(key=distance2)
+        lights.extend(candidates[:6-len(lights)])
+        colors = [(*color,0.) if len(color)==3 else color for *_,color in lights]
+        self.prog['local_lights'].write(np.array([light[:4] for light in lights],dtype='f4').tobytes())
+        self.prog['light_colors'].write(np.array(colors,dtype='f4').tobytes())
         self.prog['camera_vp'].write(camera.vp.T.astype('f4').tobytes())
         self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['eye'].value=tuple(camera.eye);self.prog['clock']=t;self.prog['instanced']=False
+        def lantern_mist(x,y,z,drop):
+            if self.preset['fog'] and near(x,z,36):
+                strength = (.075 + .16*dusk + .08*sky.mist)*self.preset['fog']
+                self.sprites.add((x,y+drop*.5,z),(drop*.69,drop*.5),(1.,.52,.17),8,strength)
         for x,y,z in self._haven_lamps:
             if near(x,z):
+                lantern_mist(x,y,z,3.8)
                 self.add('sphere',(x,y+3.8,z),(.23,.35,.23),(1.,.60,.19),glow=1)
         if near(tx,tz,240):
             pulse=.95+.07*math.sin(t*2.4)
             self.add('sphere',(tx,ty+8.75,tz),(.52*pulse,.56*pulse,.52*pulse),(1.,.76,.34),glow=1)
         for lx,ly,lz in self._route_lamps:
             if near(lx,lz,160):
+                lantern_mist(lx,ly,lz,1.7)
                 self.add('sphere',(lx,ly+1.70,lz),(.20,.21,.20),(1.,.64,.22),glow=1)
         for gx,gy,gz,is_grove in self._gate_lamps:
             if near(gx,gz,140):
@@ -1172,6 +1237,7 @@ class Renderer:
         lv=look_at(focus+sun*120,focus)
         shadow_radius=self.preset['shadow_radius']
         texel=2*shadow_radius/self.shadow.width
+        self.prog['shadow_texel_world'] = texel
         lv[:2,3]=np.round(lv[:2,3]/texel)*texel
         ortho=np.eye(4,dtype='f4');ortho[0,0]=1/shadow_radius;ortho[1,1]=1/shadow_radius;ortho[2,2]=-2/250;ortho[2,3]=-1
         light_vp=ortho@lv;self.prog['light_vp'].write(light_vp.T.astype('f4').tobytes());self.prog['shadow_tex']=1
@@ -1180,7 +1246,7 @@ class Renderer:
         opaque_instances.extend(self.ground_cover.upload(self,camera.target))
         if shadows:
             self.shadowfbo.use();ctx.viewport=(0,0,self.shadow.width,self.shadow.height);ctx.clear(depth=1.)
-            self.prog['depth_only']=True;self.prog['shadow_on']=False;self.white.use(1);self.prog['vp'].write(light_vp.T.astype('f4').tobytes())
+            self.prog['depth_only']=True;self.prog['shadow_on']=False;self.empty_shadow.use(1);self.prog['vp'].write(light_vp.T.astype('f4').tobytes())
             # Grass blades barely show in the shadow map; light presets skip them there.
             self.prog['instanced']=False;self.draw_static(light_vp,shadow=True);self.draw_instances(opaque_instances,shadow=True)
         self.scene.use();ctx.viewport=(0,0,self.rw,self.rh);self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['depth_only']=False;self.prog['shadow_on']=shadows;self.shadow.use(1)
@@ -1236,6 +1302,10 @@ class Renderer:
             self.texture.release();self.texture=ctx.texture(ui.get_size(),4);self.texture.filter=(moderngl.LINEAR,moderngl.LINEAR)
         ctx.disable(moderngl.DEPTH_TEST);ctx.enable(moderngl.BLEND);ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
         self.texture.write(self.ui_bytes(ui));self.texture.use();self.uip['tex']=0;self.uivao.render(moderngl.TRIANGLE_STRIP);ctx.disable(moderngl.BLEND)
+        self.present()
+
+    def present(self):
+        ctx = self.ctx
         ctx.screen.use()
         ctx.viewport = self.display_rect()
         self.final_color.use(0)

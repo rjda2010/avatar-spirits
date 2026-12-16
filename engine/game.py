@@ -1037,7 +1037,15 @@ class Game:
         scale=SHAKE_LEVELS.get(self.settings.get('shake','subtle'),.6)
         if not scale or 'x' not in event:return
         kind=event['kind']
-        if kind=='hurt' and event.get('player')==self.pid:amount=.7
+        if kind=='hit' and event.get('player')==self.pid and not event.get('burn'):
+            if not self.camera.motion or self.panel or self.dialogue:
+                return
+            heavy = event.get('finisher') or event.get('value',0) >= 60
+            if heavy and self.elapsed-self.camera.impact_at > .2:
+                self.camera.impact_at = self.elapsed
+                self.camera.impact_strength = scale
+            amount = .24 if heavy else .08
+        elif kind=='hurt' and event.get('player')==self.pid:amount=.7
         elif kind in ('archive_impact','enemy_attack') and math.hypot(event['x']-p['x'],event['z']-p['z'])<9:amount=.35
         elif kind=='nova' and event.get('art')=='ultimate' and math.hypot(event['x']-p['x'],event['z']-p['z'])<16:amount=.3
         else:return
@@ -1248,10 +1256,19 @@ class Game:
 
     def run(self,max_frames=None):
         frames=0
+        impact_frame=None
         try:
             while self.running:
                 dt=min(self.clock.tick(120)/1000,.05);self.fps=self.clock.get_fps();self.events();self.update(dt)
-                self.draw_frame(dt)
+                # Hold only the completed impact image. Input, simulation and networking keep ticking.
+                age = self.elapsed-self.camera.impact_at
+                if (impact_frame is self.renderer.final_frame and self.state=='play'
+                        and not self.panel and not self.dialogue and self.camera.motion
+                        and 0. < age < .05*self.camera.impact_strength):
+                    self.renderer.present()
+                else:
+                    self.draw_frame(dt)
+                    impact_frame = self.renderer.final_frame if age == 0. else None
                 pygame.display.flip();frames+=1
                 if max_frames and frames>=max_frames:break
             if not self.smoke:self.save()

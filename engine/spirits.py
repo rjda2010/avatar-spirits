@@ -12,12 +12,33 @@ PALETTE = {
     'stalker':((.22,.19,.32),(.98,.44,.28)),
     'brute':((.25,.20,.28),(.97,.64,.14)),
 }
+HORN_SCALE = {'brute':(1.34,.88,.86),'wisp':(.73,.80,.72),'stalker':(.92,.62,2.3)}
+
+
+def grove_antler(side):
+    """A continuous swept branch with three forked tines rooted in its bends."""
+    spine = [(0.,0.,0.),(.36,.43,-.16),(.94,.73,-.28),(1.54,.99,-.21),
+             (1.87,1.51,-.09),(1.98,1.96,.14)]
+    segments = [strand(spine,[.27,.23,.19,.148,.086,.004],material=2.)]
+    for i in range(1,4):
+        x,y,z = spine[i]
+        length = 1.16-.17*i
+        branch = [spine[i],(x-.08,y+length*.58,z+.15),(x+.11,y+length,z+.09)]
+        fork = [branch[1],(x-.30,y+length*.78,z+.09),(x-.39,y+length*.99,z-.03)]
+        segments.append(strand(branch,[.12,.071,.003],material=2.))
+        segments.append(strand(fork,[.058,.036,.002],material=2.))
+    mesh = np.concatenate(segments)
+    if side<0:
+        mesh[:,(0,3)] *= -1
+        mesh = mesh.reshape(-1,3,10)[:,::-1].reshape(-1,10)
+    return mesh
 
 
 def meshes():
     parts = {}
     for side in (-1,1):
         name = 'left' if side<0 else 'right'
+        parts['antler_'+name] = grove_antler(side)
         horn = [(side*x,y,z) for x,y,z in
                 ((.27,.05,0.),(.46,.19,.004),(.58,.42,-.07),(.58,.59,-.14),(.48,.77,-.23))]
         parts['horn_'+name] = strand(horn,[.139,.125,.09,.056,.003],material=0.)
@@ -66,8 +87,11 @@ def draw(r, e, x, y, z, s, t, charge, detailed):
             flap=math.sin(time*7.7)*.54+charge*.36
             part('fan_'+name,(side*.54,1.50,-.04),(1.,1.,1.),(.74,.50,.90),roll=side*flap)
         elif not boss:
-            stretch = 1.17 if kind=='brute' else .79 if kind=='wisp' else 1.
-            part('horn_'+name,(0,2.18),(stretch,stretch,stretch),GOLD,glow=-5)
+            # Low, swept horns on stalkers and a broad plated brow on brutes.
+            part('horn_'+name,(0,2.18),HORN_SCALE.get(kind,(1.,1.,1.)),GOLD,glow=-5)
+            if kind=='stalker':
+                part('shard',(side*.68,1.74,-.31),(.20,.64,.19),GOLD,glow=-5,
+                     roll=-side*.95,pitch=-.57)
         if kind in ('stalker','brute','boss','final'):
             swing=math.sin(time*6+side)*.10
             arm_y=1.15+charge*.25+swing
