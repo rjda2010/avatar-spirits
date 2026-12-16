@@ -168,6 +168,7 @@ class Interface:
             self.text('Maak eerst een personage aan via Reis beginnen.',80,657,18,GOLD)
         self.button('Terug',(80,704,200,38),'back')
     def hud(self,g,s,p,objective):
+        controls=g.settings['controls']
         c = p['character']
         el = c['element']
         color = ELEMENTS[el]['color']
@@ -200,7 +201,7 @@ class Interface:
         for enemy in s['enemies']:
             if enemy['hp']<=0:continue
             if enemy['id']==KEEPER_ID:
-                if distance_to(p,ARCHIVE_ARENA)<26:boss=enemy
+                if distance_to(p,ARCHIVE_ARENA)<26:self.keeper_health(enemy)
                 continue
             d=math.hypot(enemy['x']-p['x'],enemy['z']-p['z'])
             if d>38:continue
@@ -253,7 +254,7 @@ class Interface:
                 garden_journal.hud(self,g,p,s)
             if not gardens.contact(p,s['day_time']):
                 ferry_ui.hud_prompt(self,g,p)
-        controls=g.settings['controls'];arts=ELEMENTS[el]
+        arts=ELEMENTS[el]
         move=key_labels(controls,'forward','left','backward','right')
         look=key_labels(controls,'look_left','look_right','look_up','look_down')
         if p['gliding']:

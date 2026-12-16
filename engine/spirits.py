@@ -48,6 +48,8 @@ def draw(r, e, x, y, z, s, t, charge, detailed):
     time = t if not e.get('frozen') else 0.
     hover = .7 if kind in ('wisp','wing') else 0.
     y += hover + (.12 if hover else .052)*math.sin(time*3.+e.get('home_x',x))
+    if e['state']=='windup':
+        r.threat_marker(e,x,y+s*2.75,z,t,s)
     def place(across,up,forward=0.):
         return (x+s*(cs*across+sn*forward), y+s*up, z+s*(cs*forward-sn*across))
     def part(mesh, at, size, tint, **params):

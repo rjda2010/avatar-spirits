@@ -15,6 +15,10 @@ with tempfile.TemporaryDirectory(prefix='spirits-ui-qa-') as folder:
     def draw():g.ui.draw(g,g.snapshot,g.current() if g.state=='play' else None)
     def click(x,y):
         draw();pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN,button=1,pos=(x,y)));g.events()
+    def click_action(name):
+        draw()
+        button=next(rect for rect,action,active in g.ui.buttons if action==name and active)
+        click(*button.center)
     try:
         g.action('multiplayer')
         pygame.event.post(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_RETURN,unicode='\r',mod=0))
@@ -26,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix='spirits-ui-qa-') as folder:
         click(200,456);assert g.state=='create';g.name_input='Ruben';click(480,650);assert g.selected_element=='water';click(1050,733);assert g.state=='play' and g.profile['element']=='water'
         p=g.current();assert p['character']['element']=='water';p['character']['points']=1
         pygame.event.post(pygame.event.Event(pygame.KEYDOWN,key=pygame.K_k,unicode='k',mod=0));g.events();assert g.panel=='skills'
-        click(340,370);assert p['character']['skills']['offense']==1 and p['character']['points']==0
+        click_action('skill:offense');assert p['character']['skills']['offense']==1 and p['character']['points']==0
         g.action('close');g.save();saved=progression.load_profile();assert saved['element']=='water' and saved['skills']['offense']==1
         g.action('leave');assert g.state=='menu';g.start_solo();assert g.current()['character']['skills']['offense']==1
         g.action('leave')

@@ -9,6 +9,7 @@ from engine import element_fx, garden_scene, spirits, weather
 from engine.camera import obstruction_fraction
 from engine.character_models import torso_transform
 from engine.ground_cover import GroundCover
+from engine.renderer import Renderer
 from player.animation import Pose
 from world.terrain import garden_planted, props_in_bounds, PROPS
 
@@ -66,6 +67,22 @@ class PresentationTests(unittest.TestCase):
         self.assertLess(obstruction_fraction(start,end),1.)
         end[1] = 10.8
         self.assertEqual(obstruction_fraction(start,end),1.)
+
+    def test_terrain_is_visible_at_every_quality(self):
+        for quality in ('minimal','low','medium','high','ultra'):
+            with self.subTest(quality=quality):
+                layers = []
+                renderer = SimpleNamespace(quality=quality, layers={
+                    name:name for name in ('terrain','main','detail')
+                }, draw_layer=lambda layer, *_: layers.append(layer))
+                Renderer.draw_static(renderer, None)
+                expected = ['terrain','main']
+                if quality in ('medium','high','ultra'):
+                    expected.append('detail')
+                self.assertEqual(layers,expected)
+                layers.clear()
+                Renderer.draw_static(renderer, None, shadow=True)
+                self.assertEqual(layers,['main','detail'] if quality in ('high','ultra') else ['main'])
 
     def test_ground_cache_and_watercourse_exclusions(self):
         cover=GroundCover()

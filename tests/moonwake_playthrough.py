@@ -174,6 +174,9 @@ def play(captures=None,legacy=False):
                 departure_time = g.sim.time
                 g.action('panel:pause')
                 click('moon_start')
+                # Follow the lane around the well and the riverside tree.
+                walk((15.,14.))
+                walk((31.,7.))
                 walk(tidesong.SHELL);interact()
                 click('tide_sail');g.update(dt)
                 assert g.state=='moonwake'

@@ -197,7 +197,9 @@ class Renderer:
         self._bell_y={b['id']:height(b['x'],b['z']) for b in ARCHIVE_BELLS}
 
     def draw_static(self,view_projection,eye=None,shadow=False):
-        # Pebbles and small stones are a separate layer that light presets leave out.
+        # The visible world needs the terrain mesh. The shadow pass only draws props.
+        if not shadow:
+            self.draw_layer(self.layers['terrain'],view_projection,eye)
         detail=self.quality in ('high','ultra') or (self.quality=='medium' and not shadow)
         for name in (('main','detail') if detail else ('main',)):
             self.draw_layer(self.layers[name],view_projection,eye)
@@ -1159,8 +1161,6 @@ class Renderer:
             if e['flash']>0:x+=math.sin(t*75)*.12
             y-=charge*.20*s
             spirits.draw(self,e,x,y,z,s,t,charge,boss or near(x,z,48))
-            if e['state']=='windup':
-                self.threat_marker(e,x,y+s*2.75+float_y,z,t,s)
         element_fx.projectiles(self,snapshot['projectiles'],t)
         valley.animate(self,viewer,t,near,dusk)
         self.add('river',(0,0,0),(1,1,1),(.15,.62,.66),glow=-2)
