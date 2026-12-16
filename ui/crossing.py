@@ -89,6 +89,8 @@ def menu(ui, g):
         ui.text(name, 93, rect.y+8, 22, GOLD if hover else CREAM)
         ui.buttons.append((rect, action, True))
     ui.text('v'+VERSION, 78, 745, 15, MIST)
+    from ui.echo import entry
+    entry(ui)
     step = starfall.stage(g.profile or {})
     chapters = (
         ('gardens','De watertuinen','gardens_start'),

@@ -24,7 +24,7 @@ from engine.character_models import FITTED, torso_transform
 from engine.geometry import cube,cone,sphere,ring,transformed,triangle
 from engine.moonkin import leviathan
 from engine.scenery import tide_arch, shore_pine
-from engine import beacon_scene, element_fx, valley, star_scene, weather, garden_scene, spirits
+from engine import beacon_scene, element_fx, valley, star_scene, weather, garden_scene, spirits, echo_scene
 from world.moonwake import MOONCALF
 from engine.scenery import archive_stones, crag_mesh, flat_annulus, grass_mesh, leaf_texture, terrain_mesh, tiled_roof, trail_distance, tree_mesh, water_court
 
@@ -108,6 +108,7 @@ class Renderer:
         self.meshes['moth_wing'] = star_scene.wing()
         self.meshes.update(garments())
         self.meshes.update(garden_scene.meshes())
+        self.meshes.update(echo_scene.meshes())
         self.meshes.update(spirits.meshes())
         self.meshes['wind_ribbon']=element_fx.wind_ribbon()
         self.meshes.update(waypost_meshes())
@@ -1003,7 +1004,8 @@ class Renderer:
         self.ctx.disable(moderngl.BLEND)
 
     def update_weather(self,snapshot,camera):
-        self.weather = weather.climate(snapshot['day_time'], *camera.target[::2], self.weather_enabled)
+        self.weather = weather.climate(snapshot['day_time'], *camera.target[::2],
+                                       self.weather_enabled and 'echo' not in snapshot)
 
     def render(self,snapshot,camera,effects,ui,t,dt,viewer_id=None):
         self.prepare_world()
@@ -1032,6 +1034,9 @@ class Renderer:
         if viewer and -86. < viewer['x'] < 17. and viewer['z'] > 44.:
             fade = min(17.-viewer['x'], viewer['x']+86., viewer['z']-44.)
             dusk = max(dusk, .95*min(1.,fade/18.))
+        arena = snapshot.get('echo')
+        if arena:
+            dusk = .82
         shadows = np.zeros((12,4),dtype='f4')
         actors = [(p['x'], p['z'], p['y'], .85) for p in snapshot['players'] if not p.get('moon_flying')]
         if viewer and math.hypot(viewer['x']-120., viewer['z']-142.)<70.:
@@ -1047,6 +1052,8 @@ class Renderer:
         for i,actor in enumerate(actors[:len(shadows)]):
             shadows[i] = actor
         self.prog['contact'].write(shadows.tobytes())
+        if arena and arena.get('eclipse'):
+            dusk = 1.
         self.prog['dusk']=dusk
         self.sky['dusk']=dusk
         self.sky['clock']=t
@@ -1061,8 +1068,11 @@ class Renderer:
         candidates=[]
         def near(x,z,r=120):return (x-camera.target[0])**2+(z-camera.target[2])**2<r*r
         wayposts(self,viewer,t,near,candidates)
-        star_scene.draw(self,viewer,t,near,candidates,snapshot,
-                        portrait=getattr(camera,'portrait',False))
+        if arena:
+            echo_scene.draw(self, arena, t, candidates, eye=camera.eye)
+        else:
+            star_scene.draw(self,viewer,t,near,candidates,snapshot,
+                            portrait=getattr(camera,'portrait',False))
         beacon_scene.draw(self,viewer,snapshot['time'],near,candidates)
         garden_scene.draw(self,viewer,snapshot,t,near,candidates,getattr(camera,'speaker',None))
         element_fx.fields(self,snapshot,t,near,candidates)
@@ -1225,6 +1235,9 @@ class Renderer:
             wind=e['state']=='windup';charge=max(0.,1-e['timer']/windup_duration(e)) if wind else 0
             if e['flash']>0:x+=math.sin(t*75)*.12
             y-=charge*.20*s
+            if boss and arena and arena.get('eclipse'):
+                rune = arena['eclipse']
+                charge = 1.-rune['time']/rune['limit']
             spirits.draw(self,e,x,y,z,s,t,charge,boss or near(x,z,48))
         element_fx.projectiles(self,snapshot['projectiles'],t)
         valley.animate(self,viewer,t,near,dusk)

@@ -9,7 +9,7 @@ from world.grove import GUARDIAN_ID, TITLE as GROVE_TITLE
 from world.flight import COURSES, at_launch, has_glider, medal
 from world.objectives import LANDMARK_BY_ID, SHRINES, Objective, bearing_offset, objectives
 from world.terrain import collectible_available, LORE, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
-from ui import atlas, journey
+from ui import atlas, journey, echo
 from ui.insignia import ELEMENT_NAMES, stamp
 from ui import star_journal
 from ui import beacon as beacon_ui
@@ -100,6 +100,8 @@ class Interface:
         elif g.state=='multiplayer':self.multiplayer(g)
         elif g.state=='connecting':
             self.overlay();self.panel((300,260,680,250));self.text('Verbinding maken',640,295,34,INK,True,True);self.wrap(g.client.error or g.client.status,340,365,600);self.button('Terug',(510,435,260,45),'cancel_connect')
+        elif g.state=='play' and p and 'echo' in snap:
+            echo.draw(self,g,snap,p)
         elif g.state=='play' and p:
             choices = objectives(snap, p['character'], g.map_pin(p))
             selected = g.tracked_objective if g.tracked_objective in choices else 'story'
@@ -180,21 +182,24 @@ class Interface:
         self.text(f"{ELEMENT_NAMES[el].upper()}   ·   LV {c['level']}",103,63,13,color)
         self.text(f"{math.ceil(p['hp'])} / {hp}",275,62,13,INK,center=True)
         self.bar(44,95,270,7,p['hp']/hp,(244,118,100))
-        self.bar(44,107,270,3,1 if c['level']==50 else c['xp']/needed(c['level']),GOLD)
-        self.objective_card(g,p,objective)
-        self.minimap(s,p,g,objective)
-        self.compass(g.camera.yaw,p,objective)
         in_archive=archive_distance(p['x'],p['z'])<33
-        zone=ARCHIVE['name'] if in_archive else next((lm['name'] for lm in LANDMARKS if math.hypot(p['x']-lm['x'],p['z']-lm['z'])<23),{'earth':'Jadeheart Wilds','fire':'The Ashen Reach','water':'Mirrorwater Tundra','air':'The High Sanctuaries'}[biome(p['x'],p['z'])])
-        if math.hypot(p['x']+45, p['z']-166)<28:
-            zone = 'De sterrenwacht'
-        elif math.hypot(p['x']+16,p['z']-67)<19:
-            zone = 'De koperen weide'
-        if gardens.nearby(p,gardens.VALLEY,34):
-            zone='Soravallei'
-        self.caption(zone,640,60,18,INK,True)
-        if g.settings.get('weather',True) and hasattr(g.renderer,'weather') and not p['sky_run']:
-            self.caption(g.renderer.weather.label,1158,214,14,INK)
+        if 'echo' in s:
+            echo.hud(self,g,s,p)
+        else:
+            self.bar(44,107,270,3,1 if c['level']==50 else c['xp']/needed(c['level']),GOLD)
+            self.objective_card(g,p,objective)
+            self.minimap(s,p,g,objective)
+            self.compass(g.camera.yaw,p,objective)
+            zone=ARCHIVE['name'] if in_archive else next((lm['name'] for lm in LANDMARKS if math.hypot(p['x']-lm['x'],p['z']-lm['z'])<23),{'earth':'Jadeheart Wilds','fire':'The Ashen Reach','water':'Mirrorwater Tundra','air':'The High Sanctuaries'}[biome(p['x'],p['z'])])
+            if math.hypot(p['x']+45, p['z']-166)<28:
+                zone = 'De sterrenwacht'
+            elif math.hypot(p['x']+16,p['z']-67)<19:
+                zone = 'De koperen weide'
+            if gardens.nearby(p,gardens.VALLEY,34):
+                zone='Soravallei'
+            self.caption(zone,640,60,18,INK,True)
+            if g.settings.get('weather',True) and hasattr(g.renderer,'weather') and not p['sky_run']:
+                self.caption(g.renderer.weather.label,1158,214,14,INK)
         if p['hp'] < max_hp(c)*.35 and p['hp'] > 0 and c['inventory']['tonic']:
             self.caption(f"H   Herstellen   ·   {c['inventory']['tonic']} drankjes",640,500,18,(255,171,136))
         guardian=None
@@ -208,6 +213,7 @@ class Interface:
             if enemy['id']==GUARDIAN_ID and d<30:
                 guardian=enemy
                 continue
+            if enemy['id']==echo.BOSS_ID:continue
             boss=enemy['kind'] in ('boss','final');pos=g.camera.project(enemy['x'],height(enemy['x'],enemy['z'])+(6.7 if boss else 3.1),enemy['z'],1280,800)
             if pos:
                 x,y=pos;w=125 if boss else 65;self.bar(x-w/2,y,w,5,enemy['hp']/enemy['max_hp'],(210,116,186))
@@ -227,17 +233,20 @@ class Interface:
             if pos:
                 self.caption(ally['character']['name'],*pos,16,ELEMENTS[ally['character']['element']]['color'])
                 self.bar(pos[0]-37,pos[1]+24,74,4,ally['hp']/max_hp(ally['character']),(129,225,199))
-        for n in g.effects.numbers:
-            pos=g.camera.project(n['x'],n['y'],n['z'],1280,800)
-            if pos:self.caption(n['text'],*pos,20,n['color'])
-        if p['message_time']>0:
+        if 'echo' in s:
+            echo.hit_labels(self,g)
+        else:
+            for n in g.effects.numbers:
+                pos=g.camera.project(n['x'],n['y'],n['z'],1280,800)
+                if pos:self.caption(n['text'],*pos,20,n['color'])
+        if p['message_time']>0 and not ('echo' in s and g.sim.eclipse):
             y = 179 if 'star_until' in p or g.tracked_objective == 'starfall' else 105
             self.panel((350,y,580,66),215)
             self.wrap(p['message'],369,y+10,543,16,INK,1.3)
         if p['hp']<=0:
             destination='de ingang van het Archief' if in_archive and s['archive']['started'] else 'Haven'
             self.panel((420,320,440,126));self.text('De lantaarns helpen je',640,342,32,INK,True,True);self.text(f'Terug naar {destination} over {math.ceil(p["down"])}…',640,396,18,GOLD,center=True)
-        elif not g.dialogue and not g.panel:
+        elif not g.dialogue and not g.panel and 'echo' not in s:
             if in_archive:self.archive_prompt(s,p,controls['interact'].upper())
             self.flight_hud(g,s,p)
             if objective.title in (crossing.TITLE,tidesong.TITLE) and not p['gliding'] and not p.get('ferry_trip'):
@@ -263,7 +272,7 @@ class Interface:
             self.text('Rechtermuisknop draaien · Wiel zoomen · Esc menu',29,751,13,MUTED)
         else:
             journey.combat_bar(self,g,s,p,arts,color)
-            if g.settings['control_hints']:
+            if g.settings['control_hints'] and 'echo' not in s:
                 sprint = controls['sprint'].upper().replace('LEFT ','')
                 self.panel((26,660,321,112),202)
                 lines = (

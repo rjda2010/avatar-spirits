@@ -4,6 +4,8 @@ import pygame
 from config import TITLE,ROOT,DEFAULT_CONTROLS,ELEMENTS,ELEMENT_HAIR,HAIRCUTS,ROBE_STYLES
 DEFAULT_ELEMENT_ORDER=tuple(ELEMENTS)
 from engine.camera import Camera, PortraitCamera
+from engine import echo_mode
+from world.echo import EchoTrial
 from engine.ferry_scene import FerryMemoryCamera, MEMORY_LENGTH
 from engine.tide_scene import RiverCamera, RIVER_LENGTH
 from engine.renderer import Renderer, QUALITY_ORDER, QUALITY_PRESETS, quality_key
@@ -144,6 +146,9 @@ class Game:
         return self._write(save_json,ROOT/'saves'/'settings.json',self.settings)
 
     def save(self):
+        # The temporary arena character must never enter the roster or world file.
+        if isinstance(self.sim, EchoTrial):
+            return True
         player = self.current() if self.sim or self.client else None
         if player:
             if self.sim:
@@ -298,6 +303,8 @@ class Game:
         self.command('ferry_reply',scene=d['scene'],answer=answer or 'continue')
 
     def shot_camera(self):
+        if self.panel == 'echo_intro':
+            return echo_mode.Vista(self)
         preview=self.state=='create' or self.panel=='character'
         d=self.dialogue
         if not preview and (not d or self.panel):return self.camera
@@ -553,6 +560,9 @@ class Game:
     def action(self,a):
         if not a:return
         if self.audio.enabled:self.audio.sounds['ui'].play()
+        if a.startswith('echo_'):
+            echo_mode.action(self, a)
+            return
         if a=='ferry_start':self.start_crossing()
         elif a=='ferry_hint' and self.dialogue and self.dialogue.get('scene')=='signal':
             self.dialogue['hint']=True;self.audio.ferry('hint')
@@ -747,10 +757,15 @@ class Game:
                         self.settings['resolution']=[self.w,self.h]
             elif e.type==pygame.WINDOWFOCUSLOST:
                 self.set_orbit(False);self.command('input',mx=0,mz=0,yaw=self.camera.yaw,block=False,cancel_queued=True)
+                if isinstance(self.sim, EchoTrial):
+                    echo_mode.pause(self)
                 if self.state=='moonwake' and self.moon.phase!='complete':self.moon_paused=True
             elif e.type==pygame.KEYDOWN:
                 if e.key == pygame.K_F11 and not self.rebinding:
                     self.action('fullscreen')
+                    continue
+                if isinstance(self.sim, EchoTrial):
+                    echo_mode.key(self, e.key, controls)
                     continue
                 if self.state=='moonwake':
                     if e.key==pygame.K_ESCAPE:
@@ -1127,7 +1142,11 @@ class Game:
                 self.snapshot=self.sim.snapshot()
             p=self.current()
             if p:
-                first_steps.advance(self, p)
+                trial = isinstance(self.sim, EchoTrial)
+                if trial:
+                    echo_mode.sync(self)
+                else:
+                    first_steps.advance(self, p)
                 if self.last_step is not None and p['footfalls'] != self.last_step:
                     self.audio.footstep(p)
                     self.effects.footstep(p)
@@ -1137,9 +1156,10 @@ class Game:
                     if not any(a['id']==owner and a.get('shared_pin') for a in self.snapshot['players']):
                         self.tracked_objective = 'story'
                 self.handle_events(p)
-                if self.profile != p['character']:
-                    self.profile = copy.deepcopy(p['character'])
-                self.autosave+=dt
+                if not trial:
+                    if self.profile != p['character']:
+                        self.profile = copy.deepcopy(p['character'])
+                    self.autosave+=dt
                 if self.state=='moonwake':return
                 self.watch_threats(p);self.encounter_intro(p)
                 if self.pending_ending and not self.dialogue:
@@ -1152,9 +1172,9 @@ class Game:
                 if self.dialogue and 'memory' in self.dialogue and self.elapsed-self.dialogue['memory']>=MEMORY_LENGTH:
                     self.close_dialogue()
                 if self.dialogue and (self.dialogue.get('scene') or self.dialogue.get('tide')) and p['hp']<=0:self.close_dialogue()
-                if self.pending_switch==self.profile['uid']:
+                if not trial and self.pending_switch==self.profile['uid']:
                     self.pending_switch=None;self.panel='character';self.tracked_objective=self.default_objective(p);self.save();self.notify('Je speelt als '+self.profile['name'])
-                if self.autosave>=8:self.save();self.autosave=0
+                if not trial and self.autosave>=8:self.save();self.autosave=0
                 # Smooth presentation of authoritative player snapshots.
                 drawn = dict(p)
                 if not self.client:
@@ -1181,7 +1201,9 @@ class Game:
                 boss=next((e for e in self.snapshot['enemies'] if e['hp']>0 and e['kind'] in ('boss','final') and math.hypot(e['x']-p['x'],e['z']-p['z'])<27),None)
                 self.renderer.update_weather(self.snapshot, self.camera)
                 self.audio.update_landscape(drawn, self.camera.yaw, dt, bool(boss or self.panel or self.dialogue), self.renderer.weather)
-                if (self.dialogue and (self.dialogue.get('scene') or 'river' in self.dialogue or self.dialogue.get('tide'))) or (self.tracked_objective in ('crossing','moonwake') and math.hypot(p['x']-16,p['z']-16)<38):
+                if trial:
+                    self.audio.update('boss' if self.sim.phase == 'fight' else 'starfall')
+                elif (self.dialogue and (self.dialogue.get('scene') or 'river' in self.dialogue or self.dialogue.get('tide'))) or (self.tracked_objective in ('crossing','moonwake') and math.hypot(p['x']-16,p['z']-16)<38):
                     self.audio.update('crossing')
                 elif self.tracked_objective=='starfall' and starfall.close(p,(-33.,119.),76):
                     self.audio.update('starfall')
@@ -1213,7 +1235,7 @@ class Game:
         p=self.current() if self.state=='play' else None
         if self.state=='play' and self.panel_return=='menu':p=self.preview.players['preview']
         ui=self.ui.draw(self,self.snapshot,p)
-        if p and self.panel_return != 'menu':
+        if p and self.panel_return != 'menu' and not isinstance(self.sim, EchoTrial):
             first_steps.draw(self, p)
         draw_snapshot=self.snapshot
         if self.state=='play':

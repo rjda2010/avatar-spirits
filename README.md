@@ -18,6 +18,16 @@ python main.py
 
 Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Press F11 for fullscreen. Click the graphics setting to cycle through Hoog, Middel, Laag, Zeer laag and Ultra. Fullscreen follows the desktop resolution and fills the display. Hoog renders the 3D world at native resolution, and Ultra renders it at 150% before downsampling. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (ultra, high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
 
+## De Echokring
+
+Open **De Echokring** rechtsboven in het hoofdmenu of start met `python main.py --echo`. Kies een element met **1–4** of de pijltjestoetsen, klik op de moeilijkheidsgraad om die te wijzigen en druk op **Enter**. Je speelt solo met een tijdelijk personage van niveau 6 met alle technieken. Je campagne en personages blijven intact.
+
+- Versla vier golven met één leven. Met **Tab** richt je op een geest. Kijk rond met de rechtermuisknop en gebruik **Esc** om te pauzeren.
+- Blijf 1,5 seconde in de groene cirkel voor 30 leven, volle energie, twee seconden bescherming en 150 punten. Per golf kun je dit één keer doen.
+- Kies tussen de golven met **1–3** extra schade, sneller herladen of bescherming. De effecten stapelen tot het einde van de poging.
+- Bij half leven roept Aren een eclips op. Blijf 0,75 seconde in de blauwe cirkel om zijn schild te breken. Dat geeft je 250 punten en tijd voor een tegenaanval.
+- Snellere golven leveren meer punten op. Na een overwinning bewaart de game je beste score per element en moeilijkheidsgraad in `saves/echo_records.json`. Bij gelijke scores wint de snelste tijd.
+
 ## Versie 1.11.1
 
 Haven heeft een vernieuwd dorpsplein, een lantaarntoren en een verlicht pad naar het Fluisterbos. De boswachter heeft meerdere gevechtsfasen en toont waar zijn aanvallen landen. Onder **Instellingen** kun je de vensterresolutie en schermtrilling aanpassen. Multiplayer gebruikt kleinere updates en voorspelt lokaal je eigen loopbewegingen. Gebruik in een kamer op alle apparaten versie 1.11.1.
