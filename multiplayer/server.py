@@ -9,7 +9,7 @@ changed characters and only changed slow-moving world state are sent, and
 floats are rounded to millimetres. The simulation stays authoritative.
 """
 import argparse,copy,json,selectors,socket,threading,time,uuid,logging
-from config import PORT,TICK_RATE,MAX_PLAYERS,VERSION,ROOT
+from config import PORT,TICK_RATE,MAX_PLAYERS,VERSION,DATA_ROOT
 from multiplayer.networking import room_code,local_ip,packet,decode,MAX_PACKET,ProtocolError
 from world.campaign import Campaign
 from player.continuity import reconcile, record_change
@@ -118,7 +118,7 @@ class SnapshotEncoder:
 
 class RoomServer:
     def __init__(self,host='0.0.0.0',port=PORT,advertise=None,persist=True):
-        self.sim=Campaign();self.persist=persist;self.profiles={};self.saved_path=ROOT/'saves'/'multiplayer_world.json'
+        self.sim=Campaign();self.persist=persist;self.profiles={};self.saved_path=DATA_ROOT/'saves'/'multiplayer_world.json'
         self.recovery_notice = ''
         if persist:
             def recovered(message):

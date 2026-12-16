@@ -6,3 +6,5 @@ saves/*.json.bak
 saves/*.json.corrupt-*
 saves/*.tmp
 saves/*.log
+/build/
+/dist/

@@ -9,7 +9,7 @@ from player.roster import load_roster
 from multiplayer.server import RoomServer
 
 with tempfile.TemporaryDirectory() as folder:
-    root=Path(folder);(root/'saves').mkdir();progression.SAVE_DIR=root/'saves';game_module.ROOT=root
+    root=Path(folder);(root/'saves').mkdir();progression.SAVE_DIR=root/'saves';game_module.DATA_ROOT=root
     g=game_module.Game(smoke=True)
     def click(x,y):
         g.ui.draw(g,g.snapshot,g.current() if g.state=='play' else None)

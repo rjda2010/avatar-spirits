@@ -52,7 +52,7 @@ class ContinuityTests(unittest.TestCase):
             reconcile(self.room,self.local)
 
     def test_room_save_recovery_is_transactional(self):
-        with tempfile.TemporaryDirectory() as tmp, patch('multiplayer.server.ROOT',Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, patch('multiplayer.server.DATA_ROOT',Path(tmp)):
             def host():
                 return RoomServer(host='127.0.0.1',port=0,advertise='127.0.0.1')
             server = host()

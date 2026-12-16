@@ -1,8 +1,22 @@
 """Shared game constants; simulation has no graphics dependencies."""
+import os
 from pathlib import Path
-ROOT = Path(__file__).resolve().parent
+import sys
+
+# Bundled assets can be read-only or unpacked to a temporary directory.
+# Keep saves in a stable per-user folder across launches and upgrades.
+ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
+if not getattr(sys, 'frozen', False):
+    DATA_ROOT = ROOT
+elif sys.platform == 'darwin':
+    DATA_ROOT = Path.home() / 'Library' / 'Application Support' / 'Avatar Spirits'
+elif sys.platform == 'win32':
+    DATA_ROOT = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local') / 'Avatar Spirits'
+else:
+    DATA_ROOT = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share') / 'Avatar Spirits'
+
 TITLE = 'AVATAR · Spirits of the Four Nations'
-VERSION = '1.12.0'
+VERSION = '1.12.1'
 WORLD_LIMIT = 205
 TICK_RATE = 30
 PORT = 47652

@@ -1,6 +1,6 @@
 """Level 50 progression, permanent element, and three skill branches."""
 import json, math, uuid
-from config import ROOT, ELEMENTS, DEFAULT_CONTROLS, HAIRCUTS, WORLD_LIMIT, ROBE_STYLES
+from config import DATA_ROOT, ELEMENTS, DEFAULT_CONTROLS, HAIRCUTS, WORLD_LIMIT, ROBE_STYLES
 from player import storage
 from world.terrain import ARCHIVE_BELLS
 from world.rewards import ITEM_LIMIT, POINT_LIMIT
@@ -9,7 +9,7 @@ from world.moonwake import valid_best
 from world.crossing import valid as valid_crossing
 from world import beacon, starfall, gardens
 from world.lanterns import valid as valid_lantern_progress
-SAVE_DIR=ROOT/'saves'
+SAVE_DIR=DATA_ROOT/'saves'
 BRANCHES = {'offense':('Focused strike','Flowing combo','Master of force'), 'defense':('Deep reserves','Spirit ward','Unbroken resolve'), 'mobility':('Light feet','Second wind','Boundless path')}
 
 def needed(level): return 80+level*45

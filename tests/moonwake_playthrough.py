@@ -23,7 +23,7 @@ def play(captures=None,legacy=False):
     with tempfile.TemporaryDirectory(prefix='moonwake-') as tmp:
         root=Path(tmp)
         (root/'saves').mkdir()
-        with patch.object(game_module,'ROOT',root),patch.object(progression,'SAVE_DIR',root/'saves'):
+        with patch.object(game_module,'DATA_ROOT',root),patch.object(progression,'SAVE_DIR',root/'saves'):
             g=game_module.Game(smoke=True)
             g.window.hide()
             timings=[]

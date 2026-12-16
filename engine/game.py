@@ -1,7 +1,7 @@
 """Application state, input, persistence, and presentation orchestration."""
 import copy,logging,math,time,queue,sys
 import pygame
-from config import TITLE,ROOT,DEFAULT_CONTROLS,ELEMENTS,ELEMENT_HAIR,HAIRCUTS,ROBE_STYLES
+from config import TITLE,DATA_ROOT,DEFAULT_CONTROLS,ELEMENTS,ELEMENT_HAIR,HAIRCUTS,ROBE_STYLES
 DEFAULT_ELEMENT_ORDER=tuple(ELEMENTS)
 from engine.camera import Camera, PortraitCamera
 from engine import echo_mode
@@ -146,7 +146,7 @@ class Game:
             return False
 
     def save_settings(self):
-        return self._write(save_json,ROOT/'saves'/'settings.json',self.settings)
+        return self._write(save_json,DATA_ROOT/'saves'/'settings.json',self.settings)
 
     def save(self):
         # The temporary arena character must never enter the roster or world file.
@@ -844,9 +844,9 @@ class Game:
         return {'mx':mx, 'mz':mz, 'yaw':aim, 'block':bool(blocking),
                 'sprint':bool(in_control and keys[controls['sprint']]), 'cancel_queued':not in_control}
     def capture(self):
-        path=ROOT/'screenshots'/('journey-'+time.strftime('%Y%m%d-%H%M%S')+'.png');path.parent.mkdir(exist_ok=True);self.renderer.screenshot(path);self.notify('Screenshot saved in screenshots/.')
+        path=DATA_ROOT/'screenshots'/('journey-'+time.strftime('%Y%m%d-%H%M%S')+'.png');path.parent.mkdir(parents=True,exist_ok=True);self.renderer.screenshot(path);self.notify('Screenshot saved in screenshots/.')
     def capture_photo(self):
-        path=ROOT/'screenshots'/('journey-8k-'+time.strftime('%Y%m%d-%H%M%S')+'.png');path.parent.mkdir(exist_ok=True)
+        path=DATA_ROOT/'screenshots'/('journey-8k-'+time.strftime('%Y%m%d-%H%M%S')+'.png');path.parent.mkdir(parents=True,exist_ok=True)
         self.renderer.capture_8k(self.snapshot,self.camera,self.effects,self.ui.surface,self.elapsed,path,viewer_id=self.pid)
         self.notify('8K photo saved in screenshots/.',8)
     def tide_event(self,event,p):

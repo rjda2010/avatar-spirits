@@ -10,7 +10,7 @@ from multiplayer.networking import room_code
 from player.progression import new_character
 
 with tempfile.TemporaryDirectory(prefix='spirits-ui-qa-') as folder:
-    test_root=Path(folder);(test_root/'saves').mkdir();progression.SAVE_DIR=test_root/'saves';game_module.ROOT=test_root
+    test_root=Path(folder);(test_root/'saves').mkdir();progression.SAVE_DIR=test_root/'saves';game_module.DATA_ROOT=test_root
     g=game_module.Game(smoke=True)
     def draw():g.ui.draw(g,g.snapshot,g.current() if g.state=='play' else None)
     def click(x,y):

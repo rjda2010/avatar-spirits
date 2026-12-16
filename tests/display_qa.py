@@ -9,12 +9,12 @@ import engine.game as game_module
 from player.progression import new_character
 from multiplayer.networking import room_code
 
-out = Path(sys.argv[1]) if len(sys.argv) > 1 else game_module.ROOT / 'screenshots' / 'display_qa'
+out = Path(sys.argv[1]) if len(sys.argv) > 1 else game_module.DATA_ROOT / 'screenshots' / 'display_qa'
 out.mkdir(parents=True, exist_ok=True)
 
 with tempfile.TemporaryDirectory(prefix='spirits-display-qa-') as folder:
     root = Path(folder); (root / 'saves').mkdir()
-    with patch.object(progression, 'SAVE_DIR', root / 'saves'), patch.object(game_module, 'ROOT', root):
+    with patch.object(progression, 'SAVE_DIR', root / 'saves'), patch.object(game_module, 'DATA_ROOT', root):
         g = game_module.Game(smoke=True)
         try:
             g.profile = new_character('Wayfarer', 'fire')

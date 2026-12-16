@@ -20,7 +20,7 @@ def play(captures,ending,legacy):
     if captures:captures.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         root=Path(tmp);saves=root/'saves';saves.mkdir()
-        stack.enter_context(patch.object(game,'ROOT',root))
+        stack.enter_context(patch.object(game,'DATA_ROOT',root))
         stack.enter_context(patch.object(profiles,'SAVE_DIR',saves))
         g=game.Game(smoke=True)
         g.window.hide()

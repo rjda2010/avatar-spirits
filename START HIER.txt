@@ -1,8 +1,14 @@
-Pak de hele ZIP uit in een korte map, bijvoorbeeld C:\Users\<jouw naam>\Games. Een heel lang pad (diep weggestopte mappen) zorgt ervoor dat Windows bestanden overslaat en de game niet start.
-Windows (64-bit): dubbelklik op Launch Spirits.exe of Launch Spirits.bat. Installeer zo nodig Python 3.11, 3.12 of 3.13 met de Python Launcher. De eerste start installeert de pakketten via internet.
-Mac: open Launch Spirits.command.
+Avatar Spirits • 1.12.1
 
-Het verhaal van de vier naties • 1.12.0
+Download de app op https://github.com/rjda2010/avatar-spirits/releases/latest en pak de hele ZIP uit.
+
+Windows 64-bit — Dubbelklik op Avatar Spirits.exe. Laat de map _internal ernaast staan.
+Mac met Apple Silicon — Sleep Avatar Spirits.app naar Apps en dubbelklik erop.
+De apps bevatten alle benodigde onderdelen. Bij de eerste start kan de computer melden dat de ontwikkelaar onbekend is.
+
+Gebruik je de broncode? Daarvoor heb je Python 3.11, 3.12 of 3.13 nodig. Open op Windows Launch Spirits.bat en op Mac Launch Spirits.command.
+
+Het verhaal van de vier naties
 
 Kies Reis beginnen of Reis hervatten. Praat bij een nieuwe reis met Reijer in Haven via E. Open J voor je reisdagboek en volg het gouden hoofdstuk. De 19 hoofdstukken gaan één voor één open. Als je een oude save hebt, tellen afgeronde opdrachten mee zodra je ze in het verhaal bereikt.
 

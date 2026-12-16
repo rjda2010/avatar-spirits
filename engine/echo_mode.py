@@ -3,14 +3,14 @@ from dataclasses import dataclass
 import math
 import numpy as np
 import pygame
-from config import ELEMENTS, ROOT
+from config import ELEMENTS, DATA_ROOT
 from engine.camera import look_at, perspective
 from player import storage
 from world.echo import EchoTrial
 from world.simulation import Simulation
 
 LEVELS = ('story', 'normal', 'expert')
-RECORDS = ROOT / 'saves' / 'echo_records.json'
+RECORDS = DATA_ROOT / 'saves' / 'echo_records.json'
 
 
 @dataclass

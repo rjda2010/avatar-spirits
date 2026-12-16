@@ -188,7 +188,7 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--captures',type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as tmp, patch.object(game,'ROOT',Path(tmp)), patch.object(progression,'SAVE_DIR',Path(tmp)/'saves'):
+    with tempfile.TemporaryDirectory() as tmp, patch.object(game,'DATA_ROOT',Path(tmp)), patch.object(progression,'SAVE_DIR',Path(tmp)/'saves'):
         g = game.Game(smoke=True,quality='high')
         try:
             g.window.hide()

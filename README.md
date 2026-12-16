@@ -2,9 +2,17 @@
 
 A playable, original fan adventure built with **Pygame + ModernGL**. Actual third-person 3D rendering, an original spirit-world story, four permanent character classes, elemental combat, level 50 progression, and an authoritative 1–4 player world.
 
-## Launch
+## Download de game
 
-On Windows, double-click **Launch Spirits.exe** or **Launch Spirits.bat**. On macOS, use **Launch Spirits.command**.
+[**Windows 64-bit · ZIP**](https://github.com/rjda2010/avatar-spirits/releases/latest/download/Avatar-Spirits-Windows-x64.zip)  ·  [**Mac met Apple Silicon · ZIP**](https://github.com/rjda2010/avatar-spirits/releases/latest/download/Avatar-Spirits-macOS-Apple-Silicon.zip)  ·  [Alle releases](https://github.com/rjda2010/avatar-spirits/releases)
+
+Pak de hele ZIP uit. Op Windows open je **Avatar Spirits.exe** en laat je de map `_internal` ernaast staan. Op een Mac sleep je **Avatar Spirits.app** naar **Apps** en open je de app. Beide versies bevatten de benodigde Python-omgeving. De eerste keer kan je computer een melding tonen over een onbekende ontwikkelaar. De Mac-app is niet door Apple genotariseerd.
+
+Start **Reis beginnen** en spreek Reijer aan met **E**. Open **J** voor je volgende opdracht. Voor coöp gebruikt iedereen dezelfde versie.
+
+## Vanuit de broncode starten
+
+De bestanden onder **Code** zijn bedoeld voor wie met Python werkt. De oudere starters **Launch Spirits.command** op Mac en **Launch Spirits.bat** op Windows horen bij de broncode.
 
 On another computer, install Python **3.11 or newer**, then:
 
@@ -30,7 +38,7 @@ Kies **Reis beginnen** of **Reis hervatten**. Bij een nieuwe reis wacht Reijer b
 | 13–16 | Haal achtereenvolgens Haven Sweep, Temple Traverse en Marsh Lanterns. Brons is voldoende. Breng met Lio de brief van de sterrenpost thuis. |
 | 17–19 | Bevrijd Nahl met het lied of in een gevecht. Vraag Reijer naar het Archief, versla de Klokkenwachter en lees de eed van Aren aan de westelijke lessenaar. |
 
-Je kunt vrij rondlopen. Missies, reispunten en gevechten met de wachters komen in volgorde beschikbaar. Bij een oudere save begint de route bij het eerste ontbrekende hoofdstuk. Eerder behaalde resultaten blijven tellen. De wereld deelt onder meer de heiligdommen en de klokken. Persoonlijke opdrachten, vluchttijden en de finale horen bij je personage. Gebruik in een kamer op alle apparaten versie 1.12.0.
+Je kunt vrij rondlopen. Missies, reispunten en gevechten met de wachters komen in volgorde beschikbaar. Bij een oudere save begint de route bij het eerste ontbrekende hoofdstuk. Eerder behaalde resultaten blijven tellen. De wereld deelt onder meer de heiligdommen en de klokken. Persoonlijke opdrachten, vluchttijden en de finale horen bij je personage. Gebruik in een kamer op alle apparaten dezelfde versie.
 
 ## De Echokring
 
@@ -195,6 +203,14 @@ Room codes are connection invitations, not accounts. This is trusted-friends co-
 
 ## Saves
 
+De app bewaart je voortgang los van de download. Daardoor kun je de app vervangen bij een update.
+
+- Mac — `~/Library/Application Support/Avatar Spirits/saves`
+- Windows — `%LOCALAPPDATA%\Avatar Spirits\saves`
+- Broncode — de map `saves` naast `main.py`
+
+Sluit de game voordat je een bestaande save overzet. Bewaar eerst een reservekopie van beide mappen. Je screenshots staan naast de map `saves` in `screenshots`.
+
 JSON files are written atomically under `saves/`:
 
 - `characters.json`: roster of up to four characters, with independent progression and inventory.
@@ -217,6 +233,10 @@ Visual research included [Chenyu Vale landscape references](https://www.rpgsite.
 ## Implemented scope
 
 A roughly 410×410-unit world with four elemental regions, the Soravallei gardens, a main story, the Drowned Archive chapter, free gliding and three Sky Trails. The shell at Haven connects the campaign to Moonwake’s spirit sea. Exploration includes treasure, lore, gathering and map travel. Combat, progression, saves, audio and four-player co-op are built into the world.
+
+## App builds
+
+Use a clean Python 3.13 environment with the packages in `requirements.txt` and PyInstaller 6.22.3. On an Apple Silicon Mac, run `launchers/build-mac.sh` to produce the ZIP in `dist/`. The Windows game workflow builds on Windows x64. Both builds extract the ZIP again and run the actual bundled game with `--check-package` to verify its native modules, models, textures and campaign. Use `--smoke` on a desktop with OpenGL for a rendering test.
 
 ## Verification
 

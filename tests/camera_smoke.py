@@ -68,7 +68,7 @@ try:
     g.panel=None
     hold(('left','w'),6,focused=False)
     assert (g.camera.yaw,p['x'],p['z'])==(view,x,z)
-    with TemporaryDirectory() as tmp,patch('engine.game.ROOT',Path(tmp)),patch('player.progression.SAVE_DIR',Path(tmp)/'saves'):
+    with TemporaryDirectory() as tmp,patch('engine.game.DATA_ROOT',Path(tmp)),patch('player.progression.SAVE_DIR',Path(tmp)/'saves'):
         g.panel='settings'
         g.ui.draw(g,g.snapshot,p)
         rect=next(rect for rect,action,_ in g.ui.buttons if action=='bind:look_left')
