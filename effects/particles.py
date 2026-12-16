@@ -8,11 +8,12 @@ A particle is [x, y, z, vx, vy, vz, life, max_life, color, size, element, style]
 """
 import math,random
 from config import ELEMENTS
-from world.terrain import height
+from world.terrain import height, biome, river_center
 
 # Base particle budgets per event; scaled by the graphics preset's density.
 COUNTS={'cast':12,'hit':16,'hurt':12,'defeat':42,'nova':75,'dash':20,'enemy_attack':36,'pickup':25,'level':70,
-        'archive_bell':84,'archive_impact':36,'flight_gate':28,'perfect_dodge':22,'counterstrike':50}
+        'archive_bell':84,'archive_impact':36,'flight_gate':28,'perfect_dodge':22,'counterstrike':50,
+        'resonance':64,'element_combo':40,'wall_block':17}
 FIRE=((1.,.42,.06),(1.,.62,.12),(1.,.28,.03))
 WATER=((.42,.78,1.),(.62,.90,1.),(.30,.62,.95))
 EARTH=((.50,.41,.27),(.58,.49,.33),(.42,.35,.25))
@@ -25,6 +26,19 @@ class Effects:
 
     def emit(self,x,y,z,vx,vy,vz,life,color,size,el,style):
         self.particles.append([x,y,z,vx,vy,vz,life,life,color,size,el,style])
+
+    def footstep(self, p):
+        x, z, y = p['x'], p['z'], p['y']
+        wet = abs(x - river_center(z)) < 3.8
+        snow = biome(x,z) == 'water'
+        count = 15 if p['landing'] else 5 if p['sprinting'] or wet else 1
+        color = (.66,.89,1.) if wet or snow else (.58,.44,.28)
+        for _ in range(round(count * self.density)):
+            a = self.rng.random() * math.tau
+            speed = self.rng.uniform(.25, 2.2)
+            self.emit(x, y+.09, z, math.cos(a)*speed, 1.9 if wet else .47,
+                      math.sin(a)*speed, self.rng.uniform(.18,.48), color,
+                      .085 if wet else .18, 'water' if wet else 'earth', 'drop' if wet else 'dust')
 
     def event(self,e):
         k=e['kind'];el=e.get('element','air');color=tuple(v/255 for v in ELEMENTS.get(el,{'color':(195,91,236)})['color'])
@@ -39,11 +53,14 @@ class Effects:
             self.spells.append({**e,'life':duration,'duration':duration,'color':color})
         count=int(COUNTS.get(k,0)*self.density)
         if not count:return
-        if el in ('fire','water','earth','air') and k in ('cast','hit','nova','dash','defeat','perfect_dodge','counterstrike','pickup'):
+        if el in ('fire','water','earth','air') and k in ('cast','hit','nova','dash','defeat','perfect_dodge','counterstrike','pickup',
+                                                            'resonance','element_combo','wall_block'):
             getattr(self,'burst_'+el)(e,k,count)
         else:
             self.burst_generic(e,k,count,color,el)
-        self.particles=self.particles[-int(1600*max(.35,self.density)):]
+        budget = int(1600*max(.35,self.density))
+        if len(self.particles)>budget:
+            del self.particles[:-budget]
 
     def burst_generic(self,e,k,count,color,el):
         rad=e.get('radius',1.)
@@ -86,7 +103,7 @@ class Effects:
             if i%6==0:
                 self.emit(x,ground+rng.uniform(.3,1.8),z,math.sin(a)*.6,rng.uniform(.2,.8),math.cos(a)*.6,
                           rng.uniform(.6,1.2),rng.choice(WATER),rng.uniform(.35,.6),'water','mist')
-            elif e.get('art')=='lance' and i%2==0:
+            elif e.get('art') in ('lance','freeze') and i%2==0:
                 self.emit(x,ground+rng.uniform(.5,2.4),z,math.sin(a)*rng.uniform(.5,2.),rng.uniform(-.3,1.),math.cos(a)*rng.uniform(.5,2.),
                           rng.uniform(.4,.9),(.80,.96,1.),rng.uniform(.05,.10),'water','frost')
             else:

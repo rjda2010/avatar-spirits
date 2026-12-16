@@ -10,6 +10,7 @@ Sprite modes: 0 flame, 1 smoke, 2 droplet, 3 wind streak, 4 spark, 5 dust, 6 win
 """
 import math
 from world.terrain import height
+from world.elements import FIRE_RADIUS, TIDE_RADIUS, WALL_HALF_LENGTH
 
 FLAME, SMOKE, DROP, STREAK, SPARK, DUST, SWIRL, ELECTRIC = range(8)
 ROCK = (.74, .66, .54)
@@ -42,6 +43,97 @@ def beam(r, a, b, width, color, glow=1.):
 
 def _count(r, n):
     return max(1, int(n * r.preset['effects']))
+
+
+def fields(r, snapshot, t, near, lights):
+    """Render the same field bounds, lifespan and wavefront as the host."""
+    now = snapshot['time']
+    for field in snapshot.get('fields', ()):
+        x, z = field['x'], field['z']
+        if not near(x, z, 90):
+            continue
+        age = max(0., now-field['start'])
+        left = field['end']-now
+        if left <= 0:
+            continue
+        progress = age/(field['end']-field['start'])
+        strength = min(1., age*5.+.05, left*3.5)
+        element = field['element']
+        if element == 'earth':
+            _wall(r, x, z, field['yaw'], strength, t)
+            color = (.92, .57, .15)
+        elif element == 'water':
+            _wave(r, x, z, progress*TIDE_RADIUS, strength, t)
+            color = (.18, .58, 1.15)
+        elif element == 'fire':
+            _embers(r, x, z, strength, t)
+            color = (1.55, .28, .04)
+            strength *= .94 + .06*math.sin(13*t)
+        else:
+            _funnel(r, x, height(x,z), z, t, 1.-strength, 5., 5., _count(r, 48), 8.)
+            color = (.33, .85, .72)
+        lights.append((x, height(x,z)+1.2, z, 8., tuple(c*strength for c in color)))
+
+    for enemy in snapshot['enemies']:
+        if not enemy.get('frozen') or enemy['hp'] <= 0:
+            continue
+        x, z = enemy['x'], enemy['z']
+        if not near(x, z, 65):
+            continue
+        strength = min(1., enemy['frozen']*4)
+        for i in range(7):
+            angle = i*math.tau/7
+            h = (.64+.52*_hash(i))*strength
+            point = (x+.77*math.sin(angle), height(x,z)+h*.83, z+.77*math.cos(angle))
+            r.add('shard', point, (.38,h,.32), ICE, angle, glow=.32, pitch=.2)
+        r.add('flat_ring',(x,height(x,z)+.16,z),(1.2,.09,1.2),WATER,glow=.52)
+
+
+def _wall(r, x, z, yaw, strength, t):
+    # Broad, staggered hexagonal slabs. The descending center leaves the target visible.
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    for i in range(-4, 5):
+        side = i*WALL_HALF_LENGTH/4.5
+        px, pz = x+side*cs, z-side*sn
+        ground = height(px,pz)
+        size = (.67+.38*abs(i)/4+.12*_hash(i+3))*strength
+        r.add('basalt',(px,ground+size-.19,pz),(.53,size+.22,.52),DARK_ROCK,yaw,glow=-14)
+        r.add('basalt',(px,ground+size*2,pz),(.545,.052,.54),(.99,.62,.18),yaw,glow=.48)
+        r.add('boulder',(px,ground+size*2+.12,pz),(.55,.29*strength,.51),ROCK,yaw+i*.17)
+        if i%2 == 0:
+            rise = (t*.58+i*.36)%1.
+            point = (px-.57*sn,ground+size*2+.21+rise*.68,pz-.57*cs)
+            r.sprites.add(point,(.11,.16),(.94,.66,.28),SPARK,.68*(1.-rise))
+
+
+def _wave(r, x, z, radius, strength, t):
+    if radius < .05:
+        return
+    count = max(20, _count(r, 44))
+    last = None
+    for i in range(count+1):
+        angle = i*math.tau/count
+        px, pz = x+math.sin(angle)*radius, z+math.cos(angle)*radius
+        crest = strength*(.55+.18*math.sin(angle*5-t*5)+.1*math.cos(angle*8+t*4))
+        point = (px,height(px,pz)+crest,pz)
+        if last:
+            beam(r,last,point,.13*strength,WATER,.46*strength)
+            r.sprites.add((px,point[1]+.17*_hash(i),pz),(.18,.32),ICE,DROP,strength)
+        last = point
+
+
+def _embers(r, x, z, strength, t):
+    count = _count(r, 27)
+    for i in range(count):
+        radius = FIRE_RADIUS*(1. if i%2 else math.sqrt(_hash(i+2)))
+        px, pz = x+math.sin(i*GOLDEN)*radius, z+math.cos(i*GOLDEN)*radius
+        y = height(px,pz)
+        size = (.29+.44*_hash(i))*strength
+        flicker = 1.+.27*math.sin(t*7.+i*8)
+        size *= .9+.23*math.sin(t*4.5+i*2.7)
+        r.sprites.add((px,y+.42*size,pz),(size*1.13,size*flicker),(1.,.36,.06),FLAME,strength*.76)
+        age = (t*.64+_hash(i))%1.
+        r.sprites.add((px+.44*age,y+.3+age*1.6,pz),(.08,.14),(1.,.72,.23),SPARK,strength*(1.-age))
 
 
 # --------------------------------------------------------------------- projectiles
@@ -362,13 +454,41 @@ def _metal_storm(r, spell, x, y, z, age, progress, t):
 
 # Air ----------------------------------------------------------------
 
+def wind_ribbon():
+    """A tapered strip winding around a widening column of air."""
+    import numpy as np
+    from engine.geometry import triangle
+    rows = []
+    def point(u,edge):
+        a = u*math.tau*1.35
+        width = .010*math.sin(math.pi*u)**.7
+        radius = .22+.78*u**1.4+width*edge
+        return (radius*math.sin(a), u+width*edge, radius*math.cos(a))
+    for i in range(72):
+        a,b = i/72.,(i+1)/72.
+        left,right = point(a,-1),point(a,1)
+        tip,base = point(b,-1),point(b,1)
+        color = (.59+.41*a,.85+.15*a,.95)
+        triangle(rows,left,right,base,color)
+        triangle(rows,left,base,tip,color)
+    return np.array(rows,dtype='f4')
+
+
 def _funnel(r, x, y, z, age, progress, rad, tall, count, spin):
+    strength = max(0.,1.-progress)
+    if strength<.025:
+        return
+    for i in range(2):
+        extent = (.56+rad*.44)*(1.-i*.13)
+        r.add('wind_ribbon',(x,y+.12,z),(extent,tall*strength**.35,extent),WIND,
+              age*spin*.42+i*math.pi,glow=.52*strength)
+    count = max(8,count//2)
     for i in range(count):
         f = i / count
         h = f * tall
         radius = (.5 + f * rad * .45) * (1 - progress * .25)
         a = f * math.tau * 5 + age * spin
-        size = .45 + f * .8
+        size = .29 + f * .49
         r.sprites.add((x + math.sin(a) * radius, y + .2 + h, z + math.cos(a) * radius), (size, size * .14), WIND, STREAK,
                       (1 - progress) * (.25 + .35 * (1 - f)))
 

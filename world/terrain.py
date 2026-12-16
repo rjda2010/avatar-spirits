@@ -1,5 +1,6 @@
 """Deterministic continuous terrain and world landmarks."""
 import math
+from world.gardens import BEDS, CHANNELS, MARKET, VALLEY, WHEEL
 
 def _valley_height(x,z):
     # Soft starting valley, sculpted ridges towards each nation's borders.
@@ -30,8 +31,49 @@ def archive_distance(x,z):
     return math.hypot(x-ARCHIVE['x'], z-ARCHIVE['z'])
 
 
+# Basalt flanks leave a walkable passage through the water curtain.
+GARDEN_COLUMNS = tuple(
+    (120.+sign*offset, z, width, tall)
+    for sign in (-1, 1)
+    for offset,z,width,tall in ((7.,168.,4.1,14.), (13.,167.,4.5,17.),
+                               (19.,164.,4.4,11.), (23.,159.,3.3,7.),
+                               (6.,174.,3.6,12.))
+) + ((120.,176.,3.4,14.),)
+
+# Half widths and depths, full heights. Shared by the walking and camera sweeps.
+GARDEN_SOLIDS = tuple((x,z,2.1,.68,4.65) for x,z in MARKET) + ((*WHEEL,3.51,1.17,7.2),)
+
+
+def garden_planted(x, z):
+    """Keep the pond, flower beds, stalls and aqueducts free of ground cover."""
+    if ((x-120.)/8.)**2 + ((z-162.)/6.)**2 < 1:
+        return False
+    if 98 < x < 114 and 117 < z < 125:
+        return False
+    if any((x-bx)**2+(z-bz)**2 < 8 for bx,bz in BEDS):
+        return False
+    for (ax,az),(bx,bz) in CHANNELS:
+        dx,dz = bx-ax,bz-az
+        t = min(1., max(0., ((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)))
+        if (x-ax-t*dx)**2 + (z-az-t*dz)**2 < 1.4:
+            return False
+    return True
+
+
 def height(x,z):
     base = _valley_height(x,z)
+    if 72. < x < 168. and 94. < z < 190.:
+        distance = math.hypot(x-VALLEY[0],z-VALLEY[1])
+        if distance < 48:
+            blend = min(1., (48.-distance)/17.)
+            blend *= blend*(3.-2.*blend)
+            return base+(9.-base)*blend
+    if z > 140. and -72. < x < -18.:
+        distance = math.hypot(x+45., z-166.)
+        if distance < 26.:
+            blend = min(1., (26.-distance)/12.)
+            blend *= blend*(3.-2.*blend)
+            return base+(_valley_height(-45.,166.)-base)*blend
     distance = archive_distance(x,z)
     if distance >= 42:
         return base
@@ -43,10 +85,15 @@ def height(x,z):
     floor = ARCHIVE_LEVEL-.54*margin*causeway
     return base+(floor-base)*blend
 
-def biome(x,z):
+def _region(x,z):
     if z < -32: return 'water' if x < 20 else 'air'
     if x > 55: return 'fire'
     return 'earth'
+
+def biome(x,z):
+    if (x-VALLEY[0])**2 + (z-VALLEY[1])**2 < 45.**2:
+        return 'earth'
+    return _region(x,z)
 
 def river_center(z):
     return 34. + 8. * math.sin(z * .022)
@@ -73,6 +120,12 @@ ATLAS_LANDMARKS = (*LANDMARKS, ARCHIVE)
 NPCS=[{'id':'sena','name':'Keeper Reijer','x':-4.,'z':8.,'element':'water'}, {'id':'taro','name':'Naoufal · Wayfarer','x':6.,'z':15.,'element':'earth'}, {'id':'orin','name':'Ruben · Archivist','x':87.,'z':-108.,'element':'air'}]
 LORE=[('The First Promise','The temples were never locks. They were listening places. The spirits crossed when people stopped hearing them.'), ('A Name in the Snow','A spirit without a remembered name becomes a hunger. Speak to the small ones before you raise your fists.'), ('Ashes of the Accord','Keeper Nahl tried to silence grief itself. His vessel broke, and every unspoken sorrow escaped.'), ('The Hollow Keeper','Nahl waits between worlds, carrying a thousand voices. Return the three echoes. Then give him his own name.')]
 
+def collectible_available(item, opened, character):
+    if item['kind'] == 'lore':
+        return 'lore'+str(item['lore']) not in character['lore']
+    return item['id'] not in opened
+
+
 def props():
     import random
     rng=random.Random(214)
@@ -80,7 +133,8 @@ def props():
     for i in range(480):
         x,z=rng.uniform(-202,202),rng.uniform(-202,202)
         if any(math.hypot(x-p['x'],z-p['z']) < (15 if p['kind']!='village' else 21) for p in LANDMARKS): continue
-        kind='rock' if biome(x,z)=='fire' or rng.random()<.20 else 'tree'
+        # Keep the original random sequence so old saves retain their scenery.
+        kind='rock' if _region(x,z)=='fire' or rng.random()<.20 else 'tree'
         out.append((kind,x,z,rng.uniform(.7,1.6),rng.random()*6.28))
     return out
 
@@ -89,6 +143,16 @@ def ferry_channel(x,z):
 
 
 PROPS=[prop for prop in props() if archive_distance(prop[1],prop[2])>34 and not ferry_channel(prop[1],prop[2])]
+
+HAVEN_MAPLES = ((-8,20,1.52),(8,13,1.28),(-6,31,1.55),(16,6,1.15),
+                (24,34,1.5),(-19,7,1.2),(27,3,1.41),(-7,1,1.3),(11,2,1.33))
+# Keep the landing circles and the two letter stands clear of tree trunks.
+PROPS = [prop for prop in PROPS if math.hypot(prop[1]+45, prop[2]-166) > 17.]
+PROPS.extend(('maple',x,z,scale,x*.46) for x,z,scale in HAVEN_MAPLES)
+PROPS = [prop for prop in PROPS if math.hypot(prop[1]-120, prop[2]-142) > 35.]
+PROPS.extend(('maple',x,z,scale,x*.35) for x,z,scale in (
+    (95,131,1.3), (96,144,1.5), (107,154,1.1), (135,156,1.3),
+    (142,148,1.5), (146,135,1.3), (139,119,1.3), (99,114,1.2)))
 
 # Boulders are solid domes you can stand on, not invisible pillars.
 # The profile follows the rendered crag mesh: (distance from centre / footprint, height / scale).
@@ -110,6 +174,17 @@ _ROCK_BASE={(p[1],p[2]):height(p[1],p[2]) for p in PROPS if p[0]=='rock'}
 
 def nearby_props(x,z):
     return _GRID.get((int(x//_CELL),int(z//_CELL)),())
+
+
+def props_in_bounds(x0,z0,x1,z1):
+    """Deduplicate objects spanning several cells of a swept camera or actor."""
+    seen = set()
+    for i in range(math.floor(min(x0,x1)/_CELL),math.floor(max(x0,x1)/_CELL)+1):
+        for j in range(math.floor(min(z0,z1)/_CELL),math.floor(max(z0,z1)/_CELL)+1):
+            for prop in _GRID.get((i,j),()):
+                if prop not in seen:
+                    seen.add(prop)
+                    yield prop
 
 
 def _rock_profile(u):
@@ -140,6 +215,16 @@ def blocked(x,z,r=.45,*,altitude=None,feet=None):
     # Consistent server-side collision for trunks, boulders, and village buildings.
     # altitude: something airborne (glider, projectile) passes over obstacles below it.
     # feet: a walking character steps up low boulders and is stopped by tall ones.
+    if 97. < x < 120. and 117. < z < 166.:
+        for cx, cz, width, depth, tall in GARDEN_SOLIDS:
+            if abs(x-cx)<width+r and abs(z-cz)<depth+r:
+                if altitude is None or altitude < height(cx,cz)+tall:
+                    return True
+    if 91. < x < 149. and 153. < z < 182.:
+        for cx, cz, radius, tall in GARDEN_COLUMNS:
+            if (x-cx)**2+(z-cz)**2 < (radius+r)**2:
+                if altitude is None or altitude < height(cx,cz)+tall:
+                    return True
     if archive_distance(x,z)<31:
         for cx,cz,radius,tall in ARCHIVE_COLUMNS:
             if (x-cx)**2+(z-cz)**2 < (radius+r)**2:

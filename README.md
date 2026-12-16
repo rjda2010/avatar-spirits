@@ -4,19 +4,48 @@ A playable, original fan adventure built with **Pygame + ModernGL**. Actual thir
 
 ## Launch
 
-On this Mac, double-click **Launch Spirits.command**. Dependencies are already installed in `.venv`.
+On Windows, double-click **Launch Spirits.exe** or **Launch Spirits.bat**. On macOS, use **Launch Spirits.command**.
 
 On another computer, install Python **3.11 or newer**, then:
 
 ```sh
-cd avatar_game
+cd avatar-spirits
 python3 -m venv .venv
 source .venv/bin/activate              # Windows: .venv\Scripts\activate
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Settings offers four graphics quality presets (Hoog, Middel, Laag, Zeer laag); click the button to cycle. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
+Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Press F11 for fullscreen. Click the graphics setting to cycle through Hoog, Middel, Laag, Zeer laag and Ultra. Fullscreen follows the desktop resolution and fills the display. Hoog renders the 3D world at native resolution, and Ultra renders it at 150% before downsampling. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (ultra, high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
+
+## De watertuinen · 1.11.0
+
+Kies **De watertuinen** in het hoofdmenu. Praat met Nima via **E**, volg de stroom naar de vier bloemen en zoek de bron achter de waterval. **Esc → De watertuinen** toont de stand van de sluizen. Via **Volg op het kompas** ga je naar de volgende stap. Iedere reiziger heeft in coöp eigen sluizen. Na het herstel van het waterrad opent Mees zijn marktkramen.
+
+**F1** opent of sluit de uitleg. Je vindt die ook onder **Esc → Uitleg en besturing**. In een nieuwe soloreis begint de uitleg vanzelf. In **Instellingen** kun je dynamisch weer en de lichtcyclus apart bedienen. Verhaal, Normaal en Expert bepalen in solo de reactietijd, schade en herstelduur van tegenstanders. Coöp gebruikt Normaal.
+
+| Element | Combinatie met standaardtoetsen |
+| --- | --- |
+| Vuur | Maak een vuurveld met **Q**. Raak geesten in het veld met de linkermuisknop voor extra schade. |
+| Water | Vertraag een geest met de linkermuisknop of **1** en gebruik **Q**. Gewone geesten bevriezen. Bazen krijgen extra schade. |
+| Aarde | Bouw een muur met **1**. Gebruik **Q** binnen twaalf meter om de muur in scherven uiteen te laten vallen. |
+| Lucht | Maak een draaikolk met **Q**. Gebruik **1** in de draaikolk om hoger te springen en energie terug te krijgen. |
+
+Bij wijzigingen bewaart de game de vorige geldige versie van de solowereld, de coöpkamer, het actieve personage en de personagelijst als **.bak**. Bij beschadiging probeert de game die kopie of het personage uit de lijst te laden. Een onleesbaar origineel krijgt bij de volgende geslaagde opslag een unieke naam met **.corrupt-**. Als geen geldige wereld beschikbaar is, verschijnt een melding in het menu.
+
+## De sterrenpost · 1.10.0
+
+Kies **De brief zonder adres** in het hoofdmenu of open **J → De sterrenpost**. Lees Ises brief met **E** en laat drie sterren tegelijk branden. In **De vlucht van Lio** roep je de lichtmot bij de eerste boog en sprint je met **linker Ctrl** naar de volgende. Als het licht dooft, kun je bij de laatste bereikte poort verder. In **De sterrenregen** vang je vijf sterren door op het juiste moment in de gouden cirkel te staan. Je keuze bij de zon of de maan bepaalt het einde.
+
+De voortgang hoort bij je personage. Via het hoofdmenu hervat je de reis bij je laatste controlepunt. Na afloop wijst Lio de richting van je reisdoel aan. In het dagboek kun je Lio laten uitrusten of weer laten meevliegen.
+
+## Version 1.9.0
+
+Hold **Left Ctrl** to sprint and use **F4** to hide the HUD. Under **Instellingen**, you can remap sprint or switch off camera motion, key hints and the nine-minute daylight cycle. The world remembers the time of day. The ferry story can still bring dusk to the waterfront.
+
+Each third light hit in a combo restores eight energy and charges one resonance segment. Fill three to empower the next heavy art by 40%. Dodging during its windup preserves the charge. Open **I** to convert three essences into a healing tonic and **J → Inscripties lezen** to reread discoveries. Each character can now collect all four inscriptions. The character screen offers six robe colors.
+
+In a multiplayer room, place a pin on **M** and choose **Deel met groep**. Teammates can open **P → Volg speld** to track it. Moving, clearing or unsharing your pin, switching characters or leaving the room removes the shared marker.
 
 ## Het mistbaken
 
@@ -28,13 +57,13 @@ Choose **Het lichtspoor** on the title screen, or open the journal during a jour
 
 ## De laatste overtocht
 
-Choose **Speel het hoofdstuk** to join Reijer at the ferry ledger in Lantern Haven. The playable chapter follows Reijer, Naoufal and Ruben through the village and its waterfront. Its Dutch dialogue responds to events in the main campaign. Follow the compass and press **E** to investigate or speak. Turn the rower's bench over and inspect both clues in either order. At the wreck, the ferry bells and the final decision, click an option or press **1** or **2**. **Esc** leaves a conversation so you can return to it. Open **J → De laatste overtocht** for the clues your character has actually discovered.
+Choose **De laatste overtocht** to join Reijer at the ferry ledger in Lantern Haven. The playable chapter follows Reijer, Naoufal and Ruben through the village and its waterfront. Its Dutch dialogue responds to events in the main campaign. Follow the compass and press **E** to investigate or speak. Turn the rower's bench over and inspect both clues in either order. At the wreck, the ferry bells and the final decision, click an option or press **1** or **2**. **Esc** leaves a conversation so you can return to it. Open **J → De laatste overtocht** for the clues your character has actually discovered.
 
 Your choice changes the quay for that character. The chapter saves after each scene and is available on new and existing profiles. **Character → Kapsel** changes the hairstyle on the live model. All four hairstyles are also available during creation.
 
 ## Moonwake
 
-Choose **Moonwake · Het getijdenlied** on the title screen to join Reijer in Lantern Haven. In the campaign, speak to Reijer or track **J → Moonwake**. Restoring Mirrorwater also draws attention to a voice in the river. Follow Reijer’s directions to the mother-of-pearl shell on the eastern bank and press **E** to enter the spirit sea. The chapter is open from level one. Characters who already rescued the mooncalf can go directly from Reijer to the reunion at the shell.
+Choose **Moonwake** on the title screen to join Reijer in Lantern Haven. In the campaign, speak to Reijer or track **J → Moonwake**. Restoring Mirrorwater also draws attention to a voice in the river. Follow Reijer’s directions to the mother-of-pearl shell on the eastern bank and press **E** to enter the spirit sea. The chapter is open from level one. Characters who already rescued the mooncalf can go directly from Reijer to the reunion at the shell.
 
 Steer with **A / D** and climb or dive with **W / S**. Use the arrow keys or right-drag to look around your glider. The view eases back toward the towers when you release it. Hold **Space** to surge through a violet squall. Pearls refill your wing energy. Approach each lantern, match its height, and answer with **E** or the left mouse button when **ROEP** appears. Bring the rescued calf back to the shell and report to Reijer. With all three shrines restored, the song opens another way to reach Nahl at the northern rift. If Nahl is already free, Reijer has a different closing conversation. Revisit the shell to hear the whales or replay the flight for a better score.
 
@@ -42,7 +71,7 @@ The far sky is a matte painting. The leviathan, its family, the pilot, islands, 
 
 ## Start your journey
 
-1. Begin Journey, type a name, and choose **one permanent element**. There are four local character slots. Press **C** in-game, or open Character → Switch character, to create/select another bender. Each has its own permanent element, XP, skills, inventory, and discoveries. The world and story stay shared. Switching is available away from enemies and preserves health percentage, energy, and cooldowns. Your existing character is migrated automatically without losing progress. Outfit shade can be changed on the Character screen.
+1. Select **Reis beginnen**, type a name, and choose **one permanent element**. There are four local character slots. Press **C** in-game, or open Character → Switch character, to create/select another bender. Each has its own permanent element, XP, skills, inventory, and discoveries. The world and story stay shared. Switching is available away from enemies and preserves health percentage, energy, and cooldowns. Your existing character is migrated automatically without losing progress. Outfit shade can be changed on the Character screen.
 2. Speak to **Keeper Reijer** near the reflecting pool. Talk to **Naoufal** for the side quest.
 3. Follow the paths into the four regions. Collect tablets, chests, moonleaf, and relics. Discovered locations unlock map travel.
 4. Free the guardians at **Whispering Grove**, **Mirrorwater Sanctuary**, and **Cinder Gate**. Interact with each shrine after its guardian falls.
@@ -69,8 +98,11 @@ Open **M → Sky Trails** to mark a launch pad, travel to it or check your perso
 | Input | Action |
 | --- | --- |
 | W A S D | Move relative to camera |
+| Left Ctrl | Hold to sprint |
+| F4 / F11 | Toggle gameplay HUD / fullscreen |
 | ← / → | Turn the camera left or right, including while walking |
 | ↑ / ↓ | Look up or down |
+| F1 | Toggle guided first steps |
 | Hold right mouse + move mouse | Orbit camera / aim direction |
 | Mouse wheel | Zoom |
 | Space | Jump, then deploy or fold your unlocked glider in the air |
@@ -105,8 +137,8 @@ Focus keeps a spirit in view while you strafe. Turning the camera with the arrow
 | --- | --- | --- | --- | --- |
 | Fire | Fast ember projectile / combo | Forward flame wave | Damaging flame dash | Lightning area strike |
 | Water | Slowing water projectile | Piercing ice lance | Tidal ward + self-heal | Healing rain + nearby ally heal |
-| Earth | Heavy stone projectile | Radial ground slam | Long stone armor | Metal storm area strike |
-| Air | Fast gale projectile | Vortex with knockback | Long evasive wind step | Large sky tempest |
+| Earth | Heavy stone projectile | Radial ground slam | Stone wall and armour | Metal storm area strike |
+| Air | Fast gale projectile | Pulling vortex | Wind vault | Large sky tempest |
 
 Each element has its own clothing colors, accessory treatment, idle/attack choreography, projectile presentation, VFX palette, and named three-branch skill tree. Skill points improve damage, health/protection, or mobility/cooldowns. Full-body procedural animation uses two-bone IK, element-specific stances, anticipation/strike/recovery phases, three-hit fire combos, water sweeps, earth slams, air turns, articulated running, jumps, guards, hit reactions, dodge rolls, and secondary cloth motion. Cast releases run on the server after short windups and can be canceled by dodging. These are original procedural movements rather than imported mocap clips.
 
@@ -114,7 +146,7 @@ These are deliberately compact skill trees: three ranks in each branch, with the
 
 ## Multiplayer
 
-Create your character first. Choose **Multiplayer → Create room**. Share the code shown in **P → Room & companions**, or copy it with the button. Friends select **Multiplayer → Join room** and paste it (Cmd/Ctrl+V).
+Create your character first. Choose **Multiplayer → Kamer maken**. Press **P → Kopieer kamercode**. Friends open **Multiplayer**, paste the code with Ctrl+V or Cmd+V and select **Deelnemen**.
 
 - The host runs a 30 Hz authoritative simulation; snapshots arrive at 20 Hz, with smoothed player presentation.
 - Up to **four players**, including the host. Everyone sees movement, element, HP, attacks, enemies, boss phases, and shared quest state.
@@ -144,25 +176,27 @@ JSON files are written atomically under `saves/`:
 - `settings.json`: volume, mouse sensitivity, graphics preference, key bindings.
 - `game.log`: runtime errors and diagnostics.
 
-Autosaves occur about every eight seconds and on a normal exit. Back up the entire `saves` directory to move a journey. Characters return to Haven on launch; exact positions and temporary combat states are not persisted. Back up/remove `character.json` to deliberately start a different character; remove the associated world file for a fresh story. Characters keep their selected element. You can switch between four saved characters in-game; there is no destructive reset button.
+Autosaves occur about every eight seconds and on a normal exit. Back up the entire `saves` directory to move a journey. Characters return to Haven on launch; exact positions and temporary combat states are not persisted. Use the roster under **Personages** to create another character. Characters keep their selected element. You can switch between four saved characters in-game; there is no destructive reset button.
 
 ## Rendering and art direction
 
 The landscape uses a photographic HDR sky with matching directional lighting, blended grass, forest floor, snow and volcanic stone, and moving branches and grass. Curved clay tile roofs and textured timber distinguish Lantern Haven. Reflected sky, ripples and depth-based absorption color the river. Characters use sculpted head meshes and layered garments on the original animation rig. The bundled assets are documented in [material credits](assets/textures/CREDITS.md) and [model credits](assets/models/CREDITS.md).
 
-The renderer uses actual 3D meshes and perspective, articulated characters, terrain, original procedural architecture and foliage, directional shadow mapping, shadowed volumetric height fog, animated grass, screen-space water reflections, physically based material shading, procedural cloth weave and skin surface detail, weathered plaster and roof tiles, approximate screen-space indirect light/contact occlusion, an HDR render target, bloom, depth of field, cinematic color grading, impact shake, and a Pygame-composited interface. Geometry is baked for the environment and instanced for moving objects. Fire/smoke use soft shader-driven billboards; water droplets and wind streaks use distinct shading. F9 renders a genuine 7680×4800 still from 36 3D tiles while preserving the composition. Gameplay remains 1280×800; photo export briefly pauses local presentation. Reflections are screen-space and can miss off-screen geometry; ambient and indirect lighting are approximations, with no hardware ray tracing or path-traced global illumination. World geometry and audio are generated in code. Ground and rock materials use bundled CC0 Poly Haven textures.
+The renderer uses actual 3D meshes and perspective, articulated characters, terrain, original procedural architecture and foliage, directional shadow mapping, shadowed volumetric height fog, animated grass, screen-space water reflections, physically based material shading, procedural cloth weave and skin surface detail, weathered plaster and roof tiles, approximate screen-space indirect light/contact occlusion, an HDR render target, bloom, depth of field, cinematic color grading, impact shake, and a Pygame-composited interface. Geometry is baked for the environment and instanced for moving objects. Fire/smoke use soft shader-driven billboards; water droplets and wind streaks use distinct shading. F9 renders a genuine 7680×4800 still from 36 3D tiles while preserving the composition. The window starts at 1280×800. Fullscreen follows the desktop resolution. Photo export briefly pauses local presentation. Reflections are screen-space and can miss off-screen geometry; ambient and indirect lighting are approximations, with no hardware ray tracing or path-traced global illumination. World geometry and audio are generated in code. Ground and rock materials use bundled CC0 Poly Haven textures.
 
 Visual research included [Chenyu Vale landscape references](https://www.rpgsite.net/news/15356-genshin-impact-version-44-launches-on-january-31-adding-xianyun-gaming-chenyu-vale-new-outfits-new-tech-features), [Nintendo’s Breath of the Wild GDC presentation](https://www.gdcvault.com/play/1024562/Change-and-Constant-Breaking-ConventionsInteresting), and [the Genshin development discussion](https://www.hoyolab.com/article/15499). Their art direction informed misty mountain layers, warm light, cool shadows, greenery, waterways, and temple silhouettes. This is a compact stylized indie implementation, not the production asset quality or scope of those commercial games.
 
 ## Implemented scope
 
-A roughly 410×410-unit world with four visual regions, three NPCs, a main story, the Drowned Archive chapter, free gliding and three Sky Trails. The shell at Haven connects the campaign to Moonwake’s spirit sea. Exploration includes treasure, lore, gathering and map travel. Combat, progression, saves, audio and four-player co-op are built into the world.
+A roughly 410×410-unit world with four elemental regions, the Soravallei gardens, a main story, the Drowned Archive chapter, free gliding and three Sky Trails. The shell at Haven connects the campaign to Moonwake’s spirit sea. Exploration includes treasure, lore, gathering and map travel. Combat, progression, saves, audio and four-player co-op are built into the world.
 
 ## Verification
 
 ```sh
 python -m unittest discover -v
 python tests/moonwake_playthrough.py
+python tests/gardens_playthrough.py
+python tests/crossing_playthrough.py
 python tests/camera_smoke.py
 python tests/graphics_smoke.py
 python tests/visual_qa.py
@@ -181,6 +215,6 @@ This is an unofficial fan project with an original story. Avatar and associated 
 
 Animation references: [Netflix’s official Art of Bending explanation](https://www.netflix.com/tudum/articles/what-is-bending-avatar-last-airbender?inapp=true), [Sifu’s Kung Fu and motion-capture making-of](https://www.sifugame.com/behind-the-scene), and [Bungie’s animation presentation at GDC](https://www.gdcvault.com/play/1022297/The-Art-of-First-Person). These informed original sharp fire strikes, circular water forms, planted earth movement, turning air forms, and responsive anticipation/recovery. No footage or animation data from those games or shows is bundled.
 
-A real gameplay recording of the four classes is in `screenshots/Bending-Showcase.mp4`. Regenerate it with `python tests/record_showcase.py` (requires ffmpeg). Captures are generated by the actual renderer, not AI-rendered concept art.
+View a frame from [Soravallei](screenshots/Soravallei-1.11.0.png). To record all four classes, run `python tests/record_showcase.py` with ffmpeg installed.
 
-Character switching is synchronized by the authoritative server in multiplayer. Returning to a character restores the server-known progress for that room, their Moonwake song, companion and best score, their hairstyle and their latest ferry and lantern checkpoints. All peers must run the same game version (this release is 1.8.1). `python main.py --characters` opens the roster directly. `python main.py --moonwake` resumes the Moonwake chapter.
+Character switching is synchronized by the authoritative server in multiplayer. Returning to a room compares personal progress and save revisions. Inventory is copied from one profile as a whole so that spending items does not refund them on re-entry. Personal discoveries, chapter checkpoints and records carry over. All peers must run the same game version (1.11.0). `python main.py --characters` opens the roster directly. `python main.py --moonwake` resumes the Moonwake chapter. `python main.py --gardens` opens the water gardens.

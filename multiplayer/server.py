@@ -3,19 +3,34 @@ import argparse,copy,json,selectors,socket,threading,time,uuid,logging
 from config import PORT,TICK_RATE,MAX_PLAYERS,VERSION,ROOT
 from multiplayer.networking import room_code,local_ip,packet,MAX_PACKET
 from world.simulation import Simulation
-from world.moonwake import remember_solo_flight
-from world import beacon, crossing, lanterns, tidesong
-from config import HAIRCUTS
-from player.progression import save_json
+from player.continuity import reconcile, record_change
+from player import storage
+from player.progression import validate_profile, validate_world
 log=logging.getLogger(__name__)
+
+def validate_room(data):
+    validate_world(data)
+    profiles = data.get('profiles',{})
+    if not isinstance(profiles,dict):
+        raise ValueError('Ongeldige kamergegevens.')
+    for uid,profile in profiles.items():
+        validate_profile(profile)
+        if profile['uid'] != uid:
+            raise ValueError('Ongeldig personage in de kamer.')
+
 
 class RoomServer:
     def __init__(self,host='0.0.0.0',port=PORT,advertise=None,persist=True):
         self.sim=Simulation();self.persist=persist;self.profiles={};self.saved_path=ROOT/'saves'/'multiplayer_world.json'
-        if persist and self.saved_path.exists():
-            try:
-                data=json.loads(self.saved_path.read_text());self.sim=Simulation(data);self.profiles=data.get('profiles',{})
-            except (OSError,ValueError,KeyError):log.exception('Cannot load multiplayer world; starting fresh')
+        self.recovery_notice = ''
+        if persist:
+            def recovered(message):
+                self.recovery_notice = message
+                log.warning(message)
+            data = storage.load(self.saved_path,validate_room,'Kamer',recovered)
+            if data is not None:
+                self.sim = Simulation(data)
+                self.profiles = data.get('profiles',{})
         self.listener=socket.socket();self.listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);self.listener.bind((host,port));self.listener.listen(8);self.listener.setblocking(False)
         self.port=self.listener.getsockname()[1];self.code,self.nonce=room_code(advertise or local_ip(),self.port)
         self.selector=selectors.DefaultSelector();self.selector.register(self.listener,selectors.EVENT_READ,None);self.peers={};self.running=False;self.thread=None;self.error=''
@@ -26,7 +41,10 @@ class RoomServer:
         if peer and peer.get('pid'):
             pid=peer['pid'];p=self.sim.players.pop(pid,None);self.sim.inputs.pop(pid,None)
             self.sim.moon_runs.pop(pid,None)
-            if p:self.profiles[p['character']['uid']]=copy.deepcopy(p['character'])
+            self.sim.fields.pop(pid,None)
+            self.sim.pending = [art for art in self.sim.pending if art['player']!=pid]
+            self.sim.projectiles = [shot for shot in self.sim.projectiles if shot['owner']!=pid]
+            if p:self.remember_profile(p['character'])
         try:self.selector.unregister(sock)
         except (KeyError,ValueError):pass
         sock.close()
@@ -48,7 +66,9 @@ class RoomServer:
             if len(self.sim.players)>=MAX_PLAYERS:raise ValueError('Room is full (4 players)')
             profile=obj.get('profile',{});pid=uuid.uuid4().hex[:8]
             profile=self.room_profile(profile)
-            self.sim.add_player(pid,profile);peer['pid']=pid
+            player = self.sim.add_player(pid,profile)
+            self.remember_profile(player['character'])
+            peer['pid']=pid
             self.send(sock,{'type':'welcome','pid':pid,'code':self.code})
             self.send(sock,{'type':'snapshot','data':self.sim.snapshot()});return
         if obj.get('type')=='switch_character':
@@ -57,7 +77,8 @@ class RoomServer:
                 if not isinstance(incoming,dict):raise ValueError('Invalid character')
                 incoming=self.room_profile(incoming)
                 previous=self.sim.switch_player(peer['pid'],incoming)
-                self.profiles[previous['uid']]=copy.deepcopy(previous)
+                self.remember_profile(previous)
+                self.remember_profile(self.sim.players[peer['pid']]['character'])
                 self.send(sock,{'type':'character_switched','previous':previous})
                 self.send(sock,{'type':'snapshot','data':self.sim.snapshot()})
             except (ValueError,KeyError,TypeError) as e:
@@ -67,19 +88,17 @@ class RoomServer:
         self.sim.command(peer['pid'],obj)
     def room_profile(self,incoming):
         if not isinstance(incoming,dict):raise ValueError('Choose a character before joining the room.')
-        known=self.profiles.get(incoming.get('uid'))
-        if known is None:return incoming
-        profile=copy.deepcopy(known)
-        remember_solo_flight(profile,incoming)
-        tidesong.merge(profile,incoming)
-        crossing.merge_checkpoint(profile,incoming)
-        lanterns.merge_checkpoint(profile,incoming)
-        beacon_stage = beacon.stage(incoming)
-        if beacon.valid(beacon_stage) and beacon_stage > beacon.stage(profile):
-            profile['mistbaken'] = beacon_stage
-        if incoming.get('haircut') in tuple(HAIRCUTS):
-            profile['haircut']=incoming['haircut']
-        return profile
+        uid = incoming.get('uid')
+        if not isinstance(uid,str):
+            raise ValueError('Kies een geldig personage.')
+        return reconcile(self.profiles.get(uid),incoming)
+
+    def remember_profile(self, character):
+        previous = self.profiles.get(character['uid'])
+        if previous != character:
+            record_change(character,previous)
+            self.profiles[character['uid']] = copy.deepcopy(character)
+
     def run(self):
         previous=time.monotonic();accum=0.;next_send=previous;next_save=previous+8
         try:
@@ -114,6 +133,8 @@ class RoomServer:
                     elif peer['pid'] and now-peer['input_at']>.6:self.sim.inputs[peer['pid']]={}
                 while accum>=1/TICK_RATE:self.sim.step(1/TICK_RATE);accum-=1/TICK_RATE
                 if now>=next_send:
+                    for player in self.sim.players.values():
+                        self.remember_profile(player['character'])
                     shared=self.sim.snapshot()
                     for sock,peer in list(self.peers.items()):
                         pid=peer['pid']
@@ -130,9 +151,10 @@ class RoomServer:
     def save(self):
         if not self.persist:return
         try:
-            for p in self.sim.players.values():self.profiles[p['character']['uid']]=copy.deepcopy(p['character'])
-            save_json(self.saved_path,{**self.sim.persistent(),'profiles':self.profiles})
-        except OSError:log.exception('Could not save hosted world')
+            for p in self.sim.players.values():self.remember_profile(p['character'])
+            storage.write(self.saved_path,{**self.sim.persistent(),'profiles':self.profiles},validate_room)
+        except (OSError,ValueError):
+            log.exception('Could not save hosted world')
     def stop(self):
         self.running=False
         if self.thread:self.thread.join(timeout=3)

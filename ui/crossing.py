@@ -1,10 +1,12 @@
 """Title art, spoken scenes and the handwritten ferry journal."""
 import math
 import pygame
-from config import ROOT, ELEMENTS, ELEMENT_HAIR, HAIRCUTS
+from config import ROOT, VERSION, ELEMENTS, ELEMENT_HAIR, HAIRCUTS, ROBE_STYLES
 from world import crossing as story
-from world import tidesong, lanterns, beacon
+from world.terrain import collectible_available
+from world import tidesong, lanterns, beacon, starfall
 from ui.moonwake import emblem, primary, spaced
+from ui.insignia import stamp, ELEMENT_NAMES
 
 INK=(12,26,30)
 CREAM=(246,235,209)
@@ -45,47 +47,75 @@ def shade(ui,size,vertical,lo,hi):
     return ui.story_shades[key]
 
 
-def menu(ui,g):
-    s=ui.surface
-    s.fill((*INK,255))
-    left=436
-    width=(ui.w-left)//3
-    for i,who in enumerate(('sena','taro','orin')):
-        x=left+i*width
-        art_w=ui.w-x if i==2 else width
-        s.blit(portrait(ui,who,(art_w,ui.h)),(x,0))
-        if i:pygame.draw.line(s,(24,34,33),(x,0),(x,800),2)
-    s.blit(shade(ui,(ui.w-left,305),True,0,240),(left,495))
-    s.blit(shade(ui,(66,800),False,255,0),(left-1,0))
-    emblem(s,83,66,17,GOLD)
-    spaced(ui,'AVATAR',113,44,30,CREAM,5)
-    ui.text('Spirits of the Four Nations',113,82,16,MIST,True)
-    spaced(ui,'LANTERN HAVEN',73,147,12,GOLD,3)
-    ui.text('De laatste',67,165,61,CREAM,True)
-    ui.text('overtocht',67,231,61,CREAM,True)
-    ui.wrap('Zeven kerven in het hout. Waarom staat er ‘leeg’ in Reijers veerboek?',73,314,333,17,MIST,1.26)
-    current=story.stage(g.profile or {})
-    label='Speel het hoofdstuk' if current=='sena' else ('Bezoek de kade' if current=='done' else 'Hervat het hoofdstuk')
-    primary(ui,(72,376,308,46),label,'ferry_start')
-    items=(('Continue journey' if g.profile else 'Begin journey','play'),('Multiplayer','multiplayer'),
-           ('Character','character'),('Settings','settings'),('Quit game','exit'))
-    for i,(name,action) in enumerate(items):
-        rect=pygame.Rect(72,434+i*54,308,43)
-        hover=rect.collidepoint(ui.mouse)
-        if hover:pygame.draw.rect(s,SLATE,rect,border_radius=3)
-        ui.text(name,rect.x+9,rect.y+6,21,CREAM if hover or i==0 else MIST,i==0)
-        ui.buttons.append((rect,action,True))
-    pygame.draw.line(s,(96,98,78),(73,729),(378,729))
+def menu(ui, g):
+    s = ui.surface
+    if not hasattr(ui, 'haven_title'):
+        from engine.loading import title_art
+        art = title_art()
+        ui.haven_title = pygame.transform.smoothscale(art, (ui.w, ui.h))
+        ui.haven_title.blit(shade(ui, (600, ui.h), False, 115, 0), (0, 0))
+        ui.haven_title.blit(shade(ui, (ui.w, 162), True, 0, 222), (0, 638))
+    s.blit(ui.haven_title, (0, 0))
+    if g.settings['camera_motion']:
+        for i in range(45):
+            t = g.elapsed
+            x = 420 + (i*149 + 19*math.sin(t*.62+i) + t*8) % 850
+            y = 735 - (i*107 + t*(7+i%13)) % 440
+            glint = math.sin(i*17+t*1.6)
+            if glint > .15:
+                pygame.draw.circle(s, (255, 215, 136), (int(x), int(y)), 2 if glint>.91 else 1)
+    emblem(s, 100, 98, 21, GOLD)
+    spaced(ui, 'AVATAR', 142, 83, 24, GOLD, 7)
+    ui.text('Spirits of the', 72, 143, 53, CREAM, True)
+    ui.text('Four Nations', 69, 202, 62, CREAM, True)
+    pygame.draw.line(s, GOLD, (78, 301), (383, 301))
     if g.profile:
-        ui.text(g.profile['name'],74,745,17,CREAM,True)
-        ui.text(g.profile['element'].upper()+'   ·   LV '+str(g.profile['level']),235,749,12,MIST)
-    for i,(who,tag) in enumerate((('sena','HOEDER'),('taro','TIMMERMAN'),('orin','ARCHIVARIS'))):
-        x=left+i*width+27
-        spaced(ui,tag,x,615,11,GOLD,2)
-        ui.text(story.NAMES[who],x-1,636,36,CREAM,True)
-    ui.button(beacon.TITLE,(458,729,224,43),'beacon_start')
-    ui.button(lanterns.TITLE,(698,729,224,43),'lantern_start')
-    ui.button(tidesong.TITLE,(939,729,294,43),'moon_start')
+        c = g.profile
+        ui.fitted(c['name'], 78, 321, 331, 26, CREAM, True)
+        ui.text(f"{ELEMENT_NAMES[c['element']].upper()}    /    LEVEL {c['level']}", 79, 361, 15, GOLD)
+    else:
+        ui.text('Lantern Haven', 78, 326, 26, CREAM, True)
+    primary(ui, (72, 428, 322, 55), 'Reis hervatten' if g.profile else 'Reis beginnen', 'play')
+    for i, (name, action) in enumerate((('Multiplayer','multiplayer'), ('Personages','character'),
+                                         ('Instellingen','settings'), ('Afsluiten','exit'))):
+        rect = pygame.Rect(72, 490+i*54, 322, 45)
+        hover = rect.collidepoint(ui.mouse)
+        if hover:
+            pygame.draw.rect(s, SLATE, rect, border_radius=4)
+            pygame.draw.line(s, GOLD, rect.topleft, rect.bottomleft, 2)
+        ui.text(name, 93, rect.y+8, 22, GOLD if hover else CREAM)
+        ui.buttons.append((rect, action, True))
+    ui.text('v'+VERSION, 78, 745, 15, MIST)
+    step = starfall.stage(g.profile or {})
+    chapters = (
+        ('gardens','De watertuinen','gardens_start'),
+        ('stars',starfall.TITLE,'star_start'),
+        ('moon','Moonwake','moon_start'),
+        ('ferry',story.TITLE,'ferry_start'),
+        ('bell',beacon.TITLE,'beacon_start'),
+        ('lantern',lanterns.TITLE,'lantern_start'),
+    )
+    s.blit(shade(ui,(850,240),True,0,180),(430,560))
+    spaced(ui, 'HOOFDSTUKKEN', 436, 596, 13, GOLD, 3)
+    pygame.draw.line(s,(*GOLD,152),(599,605),(1212,605))
+    for i,(icon,label,action) in enumerate(chapters):
+        x,y = 433+i%3*264,625+i//3*73
+        rect = pygame.Rect(x,y,251,62)
+        hover = rect.collidepoint(ui.mouse)
+        pigment = BLUE if not i else GOLD
+        pygame.draw.rect(s,(29,58,60,249) if hover else (9,25,32,231),rect,border_radius=5)
+        pygame.draw.rect(s,pigment if hover else (*pigment,100),rect,1,border_radius=5)
+        stamp(s,icon,(x+30,y+31),30,pigment)
+        if icon in ('stars','gardens'):
+            sub = ('Soravallei' if not i else 'De sterrenwacht' if step>=starfall.DONE
+                   else starfall.CHAPTERS[starfall.chapter(step)])
+            ui.text(label,x+55,y+9,18,CREAM,True)
+            ui.text(sub,x+55,y+34,14,pigment)
+        else:
+            ui.text(label,x+55,y+19,17,CREAM,True)
+        if hover:
+            pygame.draw.line(s,pigment,(x+2,y+5),(x+2,y+57),3)
+        ui.buttons.append((rect,action,True))
 
 
 def scene(ui,g,p):
@@ -127,6 +157,8 @@ def scene(ui,g,p):
     pygame.draw.line(s,(*GOLD,143),(46,box_y),(1234,box_y))
     tide=d.get('tide')
     chapter=tidesong.TITLE if tide else (story.TITLE if current else 'Spirits of the Four Nations')
+    if d.get('star'):
+        chapter = starfall.TITLE
     spaced(ui,chapter.upper(),58,28,13,GOLD,2)
     if current:ui.text(story.CHAPTERS[story.STAGES.index(actual)],58,54,26,CREAM,True)
     ui.text('Esc   Terug',1133,32,14,MIST)
@@ -230,15 +262,25 @@ def hud_prompt(ui,g,p):
         text={'invite':'Vraag Reijer naar Moonwake','report':'Vertel Reijer over de moeder','lead':'Onderzoek de maanschelp',
               'sail':'Raak de maanschelp aan','answer':'Roep de maanwalvis','revisit':'Luister naar de rivier','rift':'Luister bij de witte steen'}[node]
     elif p.get('ferry_trip'):text='De nachtveer steekt over'
+    elif starfall.prompt(p):text=starfall.prompt(p)
     elif beacon.prompt(p):text=beacon.prompt(p)
     elif lamp:text=lamp
-    elif current=='done':
+    elif current=='done' and (story.nearby(p,story.LANDING,3.8) or
+                              story.ending(p['character'])=='watch' and story.nearby(p,story.FAR_BANK,3.8)):
         ending=story.ending(p['character'])
-        if not (story.nearby(p,story.LANDING,3.8) or ending=='watch' and story.nearby(p,story.FAR_BANK,3.8)):return
         text='Stap op de nachtveer' if ending=='watch' else 'Laat de naamlichtjes los'
-    elif g.tracked_objective=='crossing' and story.nearby(p,story.point(current)):
+    elif current!='done' and g.tracked_objective=='crossing' and story.nearby(p,story.point(current)):
         text={'wreck':'Onderzoek de roeibank','signal':'Bespeel de veerbel','choice':'Praat met Reijer','home':'Praat met Naoufal'}.get(current,'Praat met '+story.NAMES.get(current,'Reijer'))
-    else:return
+    else:
+        npc = next((n for n in story.cast(p['character']) if story.nearby(p,(n['x'],n['z']),4.5)), None)
+        item = next((i for i in g.snapshot['items'] if collectible_available(i,g.snapshot['opened'],p['character'])
+                     and story.nearby(p, (i['x'],i['z']),3.5)), None)
+        if npc:
+            text = 'Praat met ' + story.NAMES[npc['id']]
+        elif item:
+            text = {'chest':'Open de schatkist','herb':'Pluk maanblad','lore':'Lees de inscriptie'}[item['kind']]
+        else:
+            return
     if not p.get('ferry_trip'):text=g.settings['controls']['interact'].upper()+'     '+text
     r=pygame.Rect(0,0,ui.font(19).size(text)[0]+57,47);r.midbottom=(640,594)
     pygame.draw.rect(ui.surface,(*INK,233),r,border_radius=4)
@@ -254,28 +296,35 @@ def character(ui,g,c,creating=False):
     data=ELEMENTS[el]
     hair=(g.creation_hair or ELEMENT_HAIR[el]) if creating else c.get('haircut',ELEMENT_HAIR[el])
     spaced(ui,'DE VIER NATIES' if creating else 'JE PERSONAGE',77,69,13,GOLD,3)
-    ui.text('Kies je element' if creating else c['name'],73,102,48,CREAM,True)
+    ui.fitted('Kies je element' if creating else c['name'],73,102,632,48,CREAM,True)
     if creating:
         ui.text('Naam',78,207,16,GOLD);ui.panel((76,236,417,50))
         ui.text(g.name_input+('|' if int(g.elapsed*2)%2 else ''),92,247,22,CREAM)
-    ui.text(el.upper() if creating else el.upper()+'   ·   LEVEL '+str(c['level']),78,320 if creating else 205,20,data['color'])
+    ui.text(ELEMENT_NAMES[el].upper() if creating else ELEMENT_NAMES[el].upper()+'   ·   LEVEL '+str(c['level']),78,320 if creating else 205,20,data['color'])
     ui.wrap(data['description'],78,359 if creating else 248,392,20,CREAM,1.33)
     if creating:
         ui.button('Kapsel   ·   '+HAIRCUTS[hair]+'   ›',(77,440,345,48),'haircut')
         ui.text('Het element dat je kiest hoort bij dit personage.',78,541,17,MIST)
         for i,(key,item) in enumerate(ELEMENTS.items()):
             x=80+i*285
-            ui.button(key.upper(),(x,617,260,52),'element:'+key,accent=key==el)
+            ui.button(ELEMENT_NAMES[key].upper(),(x,617,260,52),'element:'+key,accent=key==el)
+            stamp(s,key,(x+33,643),28,item['color'])
             pygame.draw.line(s,item['color'],(x+18,668),(x+242,668),2 if key==el else 1)
         ui.button('Terug',(80,710,220,46),'back')
         primary(ui,(900,710,300,46),'Betreed de wereld','create')
     else:
-        ui.text(str(c['inventory']['relic'])+' relics   ·   '+str(sum(c['skills'].values()))+' / 9 vaardigheden',78,335,19,MIST)
+        ui.text(str(c['inventory']['relic'])+' relieken   ·   '+str(sum(c['skills'].values()))+' / 9 vaardigheden',78,335,19,MIST)
         if story.stage(c)=='done':
             item='Naoufals veerpenning' if story.ending(c)=='watch' else 'Mira’s blauwe knikker'
             ui.text(item,78,366,17,GOLD,True)
         ui.button('Kapsel   ·   '+HAIRCUTS[hair]+'   ›',(78,405,345,46),'haircut')
-        ui.button('Verander de kleur van je gewaad',(78,465,345,46),'trim',not g.client)
+        dye = ROBE_STYLES[c.get('trim',0)]
+        ui.button('Gewaad   ·   '+dye+'   ›',(78,465,345,46),'trim',not c.get('archive_mantle'))
+        for i in range(len(ROBE_STYLES)):
+            shade_color = (data['color'], (69,78,97), (77,154,120), (237,130,86), (131,133,223), CREAM)[i]
+            pygame.draw.circle(s,shade_color,(449+i*22,488),7)
+            if c.get('trim',0)==i:
+                pygame.draw.circle(s,CREAM,(449+i*22,488),10,1)
         ui.button('Wissel van personage   ·   C',(78,525,345,46),'panel:roster',not g.roster_unavailable)
         from world.archive import can_wear_mantle
         if can_wear_mantle(c):ui.button('Archiefmantel aan / uit',(78,585,345,46),'archive_mantle')

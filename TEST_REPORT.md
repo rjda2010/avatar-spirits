@@ -1,5 +1,22 @@
 # Verification
 
+## 1.11.0 · De watertuinen
+
+Windows, Python 3.13, Pygame CE 2.5.8, ModernGL 5.12 en een AMD Radeon RX 7800 XT.
+
+- Alle 140 tests van `python -m unittest discover` slaagden. Er waren vier lokale netwerkclients in de coöptest. Spelen tussen afzonderlijke apparaten is niet getest.
+- De campagnebot voltooide de hoofdmissie op Normaal met elk van de vier elementen. De vier combinaties zijn in de OpenGL-weergave geactiveerd en gecontroleerd.
+- `python tests/gardens_playthrough.py` liep met een tijdelijk personage via Nima en de sluizen naar het nest, handelde aan beide kramen en laadde de voortgang opnieuw. De test controleerde ook de tutorial, de instellingen, het regen- en watervalgeluid in de mixer en het herstel uit een reservekopie.
+- De speltests voor Moonwake, De laatste overtocht, De sterrenpost, het wisselen van personage, de camera en kamerdeelname slaagden. F11 vulde het scherm van 2560 × 1440. Alle vijf grafische standen zijn met OpenGL getest.
+- De vier oorspronkelijke JSON-bestanden in saves waren na de tests byte voor byte gelijk aan die in het herstelpunt van 1.10.0.
+
+### Rendermeting
+
+De eerste meting in Lantern Haven was 85,8 fps. Drie herhalingen na de update gaven 121,8, 122,0 en 121,8 fps. De meting omvat de simulatie, interface en renderer bij 2560 × 1440 op Hoog. Elke proef gebruikt 24 opwarmframes en 150 meetframes, met GPU-synchronisatie om de tien frames en zonder wachten op schermverversing. De gewone spellus heeft een limiet van 120 fps.
+
+Met `python tests/benchmark_valley.py` is een aanvullende proef uitgevoerd. Lantern Haven kwam op 121,0 fps, Soravallei in de regen op 136,4 en Mirrorwater in de sneeuw op 136,8. Deze cijfers gelden voor de geteste scènes en hardware.
+
+
 ## Desktop movement and camera
 
 All 65 unit and local-network tests passed. A real game window received native macOS key events for turning on the spot, walking while turning, looking up and stopping on release. The SDL camera run also checked diagonal speed, remapped controls in the simulation's input path, menu and focus handling, and independent flight-camera input. The full Moonwake playthrough cleared three towers and returned to Haven with eight pearls.

@@ -1,8 +1,22 @@
 """Combat targeting and the danger zones used by a last-moment dodge."""
 import math
+from dataclasses import dataclass
 
 from world.archive import KEEPER_ID, inside_hazard
 from world.terrain import ARCHIVE_ARENA
+
+@dataclass(frozen=True)
+class Difficulty:
+    damage: float
+    warning: float
+    recovery: float
+
+
+DIFFICULTIES = {
+    'story': Difficulty(.6, 1.32, 1.24),
+    'normal': Difficulty(1., 1., 1.),
+    'expert': Difficulty(1.38, .82, .78),
+}
 
 NOVA_INNER_RADIUS = 8.
 NOVA_OUTER_RADIUS = 13.
@@ -14,8 +28,9 @@ def combo_stage(player, now):
     return player['combo'] if now - player['last_attack'] < COMBO_WINDOW else 0
 
 
-def windup_duration(enemy):
-    return 1.15 if enemy['kind'] in ('boss','final') else .8
+def windup_duration(enemy, warning=None):
+    base = 1.15 if enemy['kind'] in ('boss','final') else .8
+    return enemy.get('windup',base) if warning is None else base*warning
 
 
 def can_focus(enemy, player, seals, reach):
@@ -36,7 +51,7 @@ def impact_radius(enemy):
 
 
 def imminent_hit(enemy, player):
-    if enemy['hp']<=0 or enemy['state']!='windup' or not 0.<enemy['timer']<=.23:
+    if enemy['hp']<=0 or enemy.get('frozen', 0.) > 0 or enemy['state']!='windup' or not 0.<enemy['timer']<=.23:
         return False
     x,z=player['x'],player['z']
     if enemy['id']==KEEPER_ID:

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import math
 
 from config import WORLD_LIMIT
+from world.rewards import give_item
 from world.terrain import blocked, floor_height, height
 
 GLIDER = 'silkwing_glider'
@@ -64,7 +65,7 @@ def has_glider(character):
 
 
 def medal(course, milliseconds):
-    return 'Gold' if milliseconds<=course.gold else 'Silver' if milliseconds<=course.silver else 'Bronze'
+    return 'Goud' if milliseconds<=course.gold else 'Zilver' if milliseconds<=course.silver else 'Brons'
 
 
 def valid_records(records):
@@ -86,8 +87,8 @@ def learn(sim,player):
     if has_glider(character):
         return False
     character['lore'].append(GLIDER)
-    sim.emit('flight_notice',player=player['id'],title='Silkwing Glider unlocked',
-             subtitle='Jump, then press Jump again in the air')
+    sim.emit('flight_notice',player=player['id'],title='Silkwing vrijgespeeld',
+             subtitle='Spring en druk in de lucht nogmaals op de springtoets.')
     return True
 
 
@@ -165,7 +166,7 @@ def glide_motion(sim,player,inp,dt):
     y+=player['vy']*dt
     if y<=floor+.11:
         player.update(x=x,z=z,y=floor,vy=0.,gliding=False,glide_bank=0.)
-        abandon(sim,player,'Landed before the final gate')
+        abandon(sim,player,'Geland voor de laatste poort')
     else:
         player.update(x=x,z=z,y=y)
     return True
@@ -178,11 +179,11 @@ def check_course(sim,player):
     course=COURSES[run['course']]
     elapsed=round((sim.time-run['ready'])*1000)
     if elapsed>course.limit:
-        abandon(sim,player,'Time expired')
+        abandon(sim,player,'Tijd verstreken')
         return
     if not player['gliding']:
         if player['y']<=floor_height(player['x'],player['z'])+.14:
-            abandon(sim,player,'Landed before the final gate')
+            abandon(sim,player,'Geland voor de laatste poort')
         return
     x,y,z=course.gates[run['gate']]
     heading=course.gate_heading(run['gate'])
@@ -202,7 +203,7 @@ def check_course(sim,player):
     if personal_best:
         records[course.key]=elapsed
     if before is None:
-        player['character']['inventory']['relic']+=1
+        give_item(player['character'],'relic',1)
         sim.xp(player,170)
     player['sky_result']={'course':course.key,'status':'Finish','at':sim.time,
                           'ms':elapsed,'medal':medal(course,elapsed),'best':personal_best,'first':before is None}

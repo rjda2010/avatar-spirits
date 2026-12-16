@@ -5,11 +5,32 @@ import numpy as np
 from engine.geometry import triangle
 
 
+# These meshes are authored in standing body coordinates, including the offset
+# from the ground to the shoulders. Rotate them about the animated pelvis.
+FITTED = frozenset(('jacket','coat_tail','sash','wrap_lapels','neck','neck_wrap',
+                    'craft_apron','mantle_air','mantle_earth','mantle_water','mantle_fire'))
+
+
+def torso_transform(pose):
+    """Match Pose.point's yaw, lean and roll to the instancing shader's rotation order."""
+    cr,sr = math.cos(pose.root_roll), math.sin(pose.root_roll)
+    cp,sp = math.cos(pose.root_pitch+pose.lean), math.sin(pose.root_pitch+pose.lean)
+    ct,st = math.cos(pose.twist), math.sin(pose.twist)
+    roll = math.asin(max(-1.,min(1.,sr*ct+cr*sp*st)))
+    yaw = math.atan2(cp*st,cr*ct-sr*sp*st)
+    pitch = math.atan2(cr*sp*ct-sr*st,cr*cp)
+    offset = (1.35*sr*cp,1.35*(1.-cr*cp)+pose.bob,-1.35*sp)
+    return offset,yaw,pitch,roll
+
+
 MANTLE_MOTION = """
 vec3 mantlePosition(vec3 p,float t) {
     float loose=smoothstep(.08,1.,2.44-p.y);
     p.x+=sin(t*2.6+p.y*6.)*.036*loose;
     p.z+=sin(t*3.+p.x*8.+p.y*3.6)*.052*loose;
+    float fold=sin(t*3.8+p.x*9.+p.y*4.);
+    p.z-=loose*loose*(.12+.05*fold);
+    p.x+=loose*loose*.058*sin(t*2.3+p.y);
     return p;
 }
 """
@@ -32,7 +53,12 @@ vec3 mantleDye(vec3 cloth,vec3 p,float surface) {
     }
     float emblem=max(border,(1.-smoothstep(.021,.083,mark))*(1.-smoothstep(.49,.62,r)));
     float weave=sin(p.x*680.)*sin(p.y*722.)*(1.-smoothstep(.7,3.,fwidth(p.y*722.)));
-    return mix(cloth*(.95+.045*weave),vec3(.90,.76,.48),clamp(emblem,0.,1.)*.88);
+    float curve=abs(p.x)*.58+.03*cos(p.x*39.);
+    float hem=abs(p.y-1.36-curve);
+    float stitch=1.-smoothstep(.006,.013,abs(hem-.035));
+    float filigree=1.-smoothstep(.007,.017,abs(p.y-1.58-curve-.042*sin(p.x*49.)));
+    float trim=max(stitch,filigree*.68);
+    return mix(cloth*(.95+.045*weave),vec3(.94,.77,.45),clamp(emblem+trim,0.,1.)*.92);
 }
 """
 

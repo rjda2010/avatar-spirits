@@ -2,6 +2,18 @@ Pak de hele ZIP uit in een korte map, bijvoorbeeld C:\Users\<jouw naam>\Games. E
 Windows (64-bit): dubbelklik op Launch Spirits.exe of Launch Spirits.bat. Installeer zo nodig Python 3.13 of 3.12 met de Python Launcher. De eerste start installeert de pakketten via internet.
 Mac: open Launch Spirits.command.
 
-Trage pc? Ga naar Settings > GRAFISCHE KWALITEIT en klik tot je Laag of Zeer laag ziet. Druk op F3 om de FPS te zien.
+De watertuinen • 1.11.0
 
-Multiplayer: gebruik hetzelfde wifi-netwerk en dezelfde spelversie. Maak op elk apparaat een personage. Kies op de host Multiplayer > Create room. Druk op P voor de code. Kies op de andere laptop Multiplayer > Join room en plak de code.
+Kies De watertuinen in het hoofdmenu en praat met Nima via E. Open de tuin via Esc → De watertuinen om de stroom en de stand van de sluizen te bekijken. Volg op het kompas wijst je naar de volgende stap.
+
+Met F1 open en sluit je de korte uitleg. Loop met WASD, sprint met linker Ctrl en spring met de spatiebalk. Houd de rechtermuisknop ingedrukt om rond te kijken. Open K voor de technieken en combinaties van jouw element. Met J open je het dagboek, met M de atlas en met I je tas.
+
+F11 wisselt tussen venster en volledig scherm. Op Hoog speelt de game op de resolutie van je scherm. Ultra verhoogt het detail. F4 toont of verbergt de interface. Onder Instellingen vind je de moeilijkheidsgraad voor solo, dynamisch weer, dag en avond, camerabeweging en toetshulp.
+
+Druk op F3 om de beeldsnelheid te zien. Op een tragere pc kun je in Instellingen onder Grafische kwaliteit kiezen voor Middel, Laag of Zeer laag.
+
+Samen spelen
+
+Gebruik hetzelfde lokale netwerk en dezelfde spelversie. Maak op elk apparaat een personage. Kies op de eerste computer Multiplayer → Kamer maken. Druk op P en kies Kopieer kamercode. Open op de andere computer Multiplayer, plak de code en kies Deelnemen.
+
+Bewaar de hele map saves als je je voortgang naar een andere pc overzet. Daar staan ook de reservekopieën van je personages en solowereld.

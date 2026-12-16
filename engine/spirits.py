@@ -1,0 +1,88 @@
+"""Silhouette, plumage and pose for the roaming spirits of the valley."""
+import math
+import numpy as np
+from engine.cast_models import strand
+from engine.geometry import triangle
+from engine import valley
+
+GOLD = (.85,.59,.30)
+PALETTE = {
+    'wisp':((.17,.23,.33),(.21,.98,.89)),
+    'wing':((.27,.20,.43),(.91,.48,.96)),
+    'stalker':((.22,.19,.32),(.98,.44,.28)),
+    'brute':((.25,.20,.28),(.97,.64,.14)),
+}
+
+
+def meshes():
+    parts = {}
+    for side in (-1,1):
+        name = 'left' if side<0 else 'right'
+        horn = [(side*x,y,z) for x,y,z in
+                ((.27,.05,0.),(.46,.19,.004),(.58,.42,-.07),(.58,.59,-.14),(.48,.77,-.23))]
+        parts['horn_'+name] = strand(horn,[.139,.125,.09,.056,.003],material=0.)
+        rows = []
+        # Overlapping fan of flight feathers, each with a central ridge.
+        for i in range(9):
+            u=i/8
+            shoulder=(0.,0.,.04-u*.29)
+            tip=(side*(1.84-u*.91),.55-u*.95,-.30-u*.94)
+            ridge=(side*(1.12-.49*u),.47-u*.67,-.11-u*.71)
+            for sign in (-1,1):
+                edge=(ridge[0],ridge[1]+.097*sign,ridge[2]-.073+.116*sign)
+                tint=(.55+.41*u,.42+.40*u,.82+.16*u) if sign>0 else (.46,.46,.74)
+                triangle(rows,shoulder,ridge,edge,tint)
+                triangle(rows,ridge,tip,edge,tint)
+        parts['fan_'+name]=np.array(rows,dtype='f4')
+    return parts
+
+
+def draw(r, e, x, y, z, s, t, charge, detailed):
+    kind=e['kind']
+    boss=kind in ('boss','final')
+    robe,glint=PALETTE.get(kind,((.24,.18,.30),(.73,.42,.78)))
+    if e['flash']>0:
+        robe=(.68,.56,.74)
+    yaw=e['yaw']
+    cs,sn=math.cos(yaw),math.sin(yaw)
+    time = t if not e.get('frozen') else 0.
+    hover = .7 if kind in ('wisp','wing') else 0.
+    y += hover + (.12 if hover else .052)*math.sin(time*3.+e.get('home_x',x))
+    def place(across,up,forward=0.):
+        return (x+s*(cs*across+sn*forward), y+s*up, z+s*(cs*forward-sn*across))
+    def part(mesh, at, size, tint, **params):
+        r.add(mesh,place(*at),(s*size[0],s*size[1],s*size[2]),tint,yaw,**params)
+    part('veil',(0,1.13),(.86+charge*.08,1.-charge*.10,.71),robe)
+    part('spirit_mask',(0,1.91),(.76,.57,.70),(.59,.51,.55))
+    if not detailed:
+        return
+    r.sprites.add(place(0,.74),(s*1.1,s*.95),robe,1,.57)
+    for side,name in ((-1,'left'),(1,'right')):
+        part('sphere',(side*.21,2.01,.537),(.104,.035,.064),glint,glow=.85,roll=side*.21)
+        part('sphere',(side*.20,2.087,.512),(.148,.024,.054),GOLD,roll=side*.25)
+        if not boss and kind=='wing':
+            flap=math.sin(time*7.7)*.54+charge*.36
+            part('fan_'+name,(side*.54,1.50,-.04),(1.,1.,1.),(.74,.50,.90),roll=side*flap)
+        elif not boss:
+            stretch = 1.17 if kind=='brute' else .79 if kind=='wisp' else 1.
+            part('horn_'+name,(0,2.18),(stretch,stretch,stretch),GOLD,glow=-5)
+        if kind in ('stalker','brute','boss','final'):
+            swing=math.sin(time*6+side)*.10
+            arm_y=1.15+charge*.25+swing
+            part('veil',(side*.85,arm_y,charge*.45),(.32,.55,.33),robe,roll=side*.27)
+            for finger in range(3):
+                part('cone',(side*.95+(finger-1)*.12,arm_y-.51,charge*.45+.09),
+                     (.06,.20,.06),(.61,.56,.64),pitch=math.pi)
+            if kind=='brute':
+                for i in range(3):
+                    part('veil',(side*(.80+.05*i),1.51-.15*i,charge*.44),
+                         (.45,.25,.48),(.64,.39,.17),glow=-5,roll=side*.29)
+    if boss:
+        valley.guardian(r,e,x,y,z,s,time,charge)
+    else:
+        part('ring',(0,1.4,.508),(.234,.246,.14),GOLD,glow=-5)
+        part('shard',(0,1.4,.51),(.145,.168,.126),glint,glow=.4+charge*.55)
+        if kind=='wisp':
+            for i in range(4):
+                a=time*2.7+i*math.pi*.5
+                r.sprites.add(place(.91*math.cos(a),1.34+.42*math.sin(2*a),.91*math.sin(a)),(.10,.18),glint,4,.78)

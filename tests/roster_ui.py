@@ -5,7 +5,6 @@ sys.path.insert(0,os.path.dirname(os.path.dirname(__file__)))
 import pygame
 import player.progression as progression
 import engine.game as game_module
-from config import ROOT as PROJECT
 from player.roster import load_roster
 from multiplayer.server import RoomServer
 
@@ -30,8 +29,11 @@ with tempfile.TemporaryDirectory() as folder:
         click(*switch.center);assert g.panel=='roster'
         for _ in range(15):
             pygame.event.pump();g.update(1/60);ui=g.ui.draw(g,g.snapshot,g.current());g.renderer.render(g.snapshot,g.camera,g.effects,ui,g.elapsed,1/60);pygame.display.flip()
-        g.renderer.screenshot(PROJECT/'screenshots'/'character-roster.png')
-        click(200,557);assert g.current()['character']==old
+        g.renderer.screenshot(root/'character-roster.png')
+        assert (root/'character-roster.png').stat().st_size>10000
+        click(200,557)
+        # XP and the two relics were earned since creation, then saved exactly once.
+        assert g.current()['character']==dict(old,revision=1), (g.current()['character'],old)
         g.save();roster=load_roster(progression.load_profile());assert len(roster)==2
         water=next(c for c in roster if c['element']=='water');assert water['inventory']['essence']==3
         g.action('panel:roster');g.action('new_character');assert g.state=='create';g.action('back')

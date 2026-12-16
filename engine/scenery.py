@@ -16,7 +16,8 @@ def terrain_mesh():
     y = np.sin(x*.035)*np.cos(z*.042)*1.1 + np.sin((x+z)*.083)*.55
     y += (np.maximum(radius-48, 0)/145)**1.5 * (8+8*np.sin(x*.026+z*.019)**2)
     archive=np.hypot(x-ARCHIVE['x'],z-ARCHIVE['z'])<42
-    y[archive]=[height(float(px),float(pz)) for px,pz in zip(x[archive],z[archive])]
+    shaped = archive | (np.hypot(x+45, z-166)<26) | (np.hypot(x-120, z-142)<48)
+    y[shaped] = [height(float(px),float(pz)) for px,pz in zip(x[shaped],z[shaped])]
     dx, dz = np.gradient(y, 2, 2, edge_order=2)
     normal = np.stack((-dx, np.ones_like(y), -dz), axis=-1)
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
@@ -221,8 +222,8 @@ def grass_mesh():
         angle = i*2.4
         lean = rng.uniform(.14,.43)
         top = rng.uniform(.52,1.)
-        base = .12*i/7
-        width = rng.uniform(.023,.050)
+        base = .32*i/7
+        width = rng.uniform(.037,.069)
         color = (rng.uniform(.78,.98),rng.uniform(.85,1.04),rng.uniform(.74,.96))
         left, right = None, None
         for level in range(5):
@@ -328,7 +329,7 @@ def tree_mesh(x,z,scale,rotation,conifer):
         for j in range(5):
             center = start+(end-start)*(.50+j*.16)+np.array([0,scale*(.50+j*.11),0])
             center += np.array([rng.uniform(-.5,.5),rng.uniform(-.35,.35),rng.uniform(-.5,.5)])*scale
-            extent = scale*rng.uniform(.83,1.34)*(1-i*.032)
+            extent = scale*rng.uniform(1.05,1.63)*(1-i*.032)
             tint = rng.uniform(.76,1.2)*(.83 if conifer else 1.)
             card(center,angle+j*.72,extent,extent*.81,tint)
             card(center,angle+j*.72+1.35,extent*.92,extent*.85,tint)

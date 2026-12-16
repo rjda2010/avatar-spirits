@@ -1,8 +1,12 @@
 """Map relief sampled from the same terrain the player walks on."""
+import math
 import numpy as np
 import pygame
+from functools import lru_cache
 from config import WORLD_LIMIT
 
+from ui.insignia import stamp
+from world import beacon, gardens, starfall
 from world.flight import COURSES, has_glider
 from world.terrain import ATLAS_LANDMARKS, LANDMARKS, ARCHIVE, height
 
@@ -50,7 +54,8 @@ def draw(ui, game, player, objective, selected, archive_started):
         found = place['id']=='archive' or place['id'] in player['character']['discovered']
         pygame.draw.circle(ui.surface, (34, 52, 50), (x, y), 6)
         pygame.draw.circle(ui.surface, (240, 216, 159), (x, y), 4, 0 if found else 1)
-        ui.text(place['name'].removeprefix('The ').split()[0], x + 7, y - 10, 13)
+        label = place['name'].removeprefix('The ').split()[0]
+        ui.caption(label, x + 15 + ui.font(14).size(label)[0]//2, y - 11, 14, (245,238,215))
         if placing:
             continue
         ui.buttons.append((pygame.Rect(x-11, y-11, 22, 22), 'travel:'+place['id'], found))
@@ -62,15 +67,40 @@ def draw(ui, game, player, objective, selected, archive_started):
         ui.button('Gevolgd' if target==selected else 'Volgen', (1016, y, 175, 40),
                   'track:story' if target==selected else 'track:'+target, accent=target==selected)
 
+    # Chapter markers select an objective. They never intercept pin placement.
+    for title, key, icon, point in (
+            ('Soravallei','gardens','gardens',gardens.VALLEY),
+            ('Sterrenwacht','starfall','stars',starfall.COURT),
+            ('Mistbaken','beacon','bell',beacon.ORGAN)):
+        x,y = map_pixel(*point)
+        color = PIN_COLOR if key == 'gardens' else (245,209,135)
+        pygame.draw.circle(ui.surface,(15,35,38),(x,y),13)
+        stamp(ui.surface,icon,(x,y),21,color)
+        ui.caption(title,x,y+14,14,color)
+        if not placing:
+            ui.buttons.append((pygame.Rect(x-45,y-12,90,48),'track:'+key,True))
+
     if has_glider(player['character']):
         for course in COURSES.values():
             x, y = map_pixel(*course.launch)
             pygame.draw.polygon(ui.surface, (128,228,218), [(x,y-5),(x+5,y+4),(x-5,y+4)])
     if objective.position is not None and selected != 'pin':
         ui.objective_marker(*map_pixel(*objective.position), 8)
-    location = map_pixel(player['x'], player['z'])
-    pygame.draw.circle(ui.surface, (24, 39, 43), location, 6)
-    pygame.draw.circle(ui.surface, (249, 246, 227), location, 4)
+    if not placing:
+        for ally in game.snapshot['players']:
+            if ally['id'] == player['id'] or not ally.get('shared_pin'):
+                continue
+            point = ally['shared_pin']
+            draw_pin(ui.surface, point)
+            x,y = map_pixel(*point)
+            action = 'track:party:' + ally['id']
+            ui.buttons.append((pygame.Rect(x-9,y-24,28,33),action,True))
+    x,y = map_pixel(player['x'], player['z'])
+    yaw = game.camera.yaw
+    arrow = [(x+math.sin(yaw+a)*size,y+math.cos(yaw+a)*size)
+             for a,size in ((0,11),(2.47,8),(math.pi,3),(-2.47,8))]
+    pygame.draw.polygon(ui.surface,(249,246,227),arrow)
+    pygame.draw.polygon(ui.surface,(15,33,38),arrow,1)
     if pin is not None and not placing:
         draw_pin(ui.surface, pin)
 
@@ -92,10 +122,14 @@ def draw(ui, game, player, objective, selected, archive_started):
         ui.button('Verwijderen', (990, 636, 201, 41), 'clear_pin')
     if objective.position is not None:
         ui.text('Je volgt   '+objective.title, MAP_RECT.x, 713, 17)
+    if game.client and pin:
+        label = 'Stop delen' if player.get('shared_pin') else 'Deel met groep'
+        ui.button(label, (797,707,205,39), 'share_pin', accent=True)
     ui.button('Sky Trails', (600, 707, 183, 39), 'panel:sky')
 
 
-def terrain_relief(size):
+@lru_cache(maxsize=1)
+def terrain_samples():
     grid=np.linspace(-215.,215.,144,dtype='f4')
     x,z=np.meshgrid(grid,grid,indexing='ij')
     elevation=np.array([[height(float(px),float(pz)) for pz in grid] for px in grid],dtype='f4')
@@ -110,6 +144,8 @@ def terrain_relief(size):
     grove=np.maximum(0.,1.-frost-highland-ash)
     pigment=(grove[:,:,None]*[75,107,78]+frost[:,:,None]*[126,152,159]
              +highland[:,:,None]*[104,123,100]+ash[:,:,None]*[130,91,69])
+    valley = np.clip((43.-np.hypot(x-gardens.VALLEY[0],z-gardens.VALLEY[1]))/21.,0.,1.)[:,:,None]
+    pigment = pigment*(1.-valley)+np.array([63,116,94])*valley
     pigment*=brightness[:,:,None]
     pigment*=np.where(contour_edge,.85,1.)[:,:,None]
     river=np.abs(x-(34.+8.*np.sin(z*.022)))
@@ -118,8 +154,12 @@ def terrain_relief(size):
     moat=np.clip(1.-np.abs(basin_distance-21.5)/3.4,0.,1.)*.52
     water=np.maximum(water,moat)
     pigment=pigment*(1.-water[:,:,None])+np.array([55,112,129])*water[:,:,None]
-    paper=pygame.surfarray.make_surface(pigment.clip(0,255).astype('uint8'))
-    paper=pygame.transform.smoothscale(paper,(size,size))
+    return pygame.surfarray.make_surface(pigment.clip(0,255).astype('uint8'))
+
+
+def terrain_relief(size):
+    # The atlas and HUD share the height field, but each has its own raster.
+    paper=pygame.transform.smoothscale(terrain_samples(),(size,size))
     def location(px,pz):
         return round((px/430.+.5)*size),round((pz/430.+.5)*size)
     for end in ATLAS_LANDMARKS[1:]:
@@ -128,5 +168,9 @@ def terrain_relief(size):
             a,b=index/steps,(index+.57)/steps
             pygame.draw.line(paper,(159,146,102),location(end['x']*a,12+(end['z']-12)*a),
                              location(end['x']*b,12+(end['z']-12)*b))
+    for start,end in gardens.CHANNELS:
+        pygame.draw.line(paper,(111,191,209),location(*start),location(*end),2)
+    for bed,hue in zip(gardens.BEDS,gardens.HUES):
+        pygame.draw.circle(paper,tuple(int(v*255) for v in hue),location(*bed),3)
     pygame.draw.rect(paper,(177,175,139),(0,0,size,size),1)
     return paper

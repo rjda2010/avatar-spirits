@@ -14,6 +14,10 @@ The sky uses [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_
 
 These [CC0 assets](https://polyhaven.com/license) came from Poly Haven's official CDN. Downloads were checked against the asset metadata. The game loads the bundled files offline.
 
+## Lantern Haven
+
+The [title screen illustration](lantern_haven.png) was generated for this project with ImageGen. The game also uses it on the loading screen.
+
 ## Moonwake
 
 The built-in ImageGen tool generated the [horizon](moonwake_horizon.png) and the [leviathan’s skin pigments](moonwake_skin.jpg) for this project. The engine maps the pigments onto the swimming mesh and samples the horizon for both the sky and sea.

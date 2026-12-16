@@ -2,6 +2,7 @@
 from math import hypot
 
 from world import crossing
+from world.rewards import give_item
 
 
 TITLE = 'Het lichtspoor'
@@ -96,7 +97,7 @@ def visit(sim, player):
     if index == step:
         character['lantern_trail'] = step + 1
         if step + 1 == COMPLETE:
-            character['inventory']['relic'] += REWARD
+            give_item(character, 'relic', REWARD)
         if index:
             sim.emit('pickup', x=post['x'], z=post['z'], element='fire')
         sim.emit('lantern_checkpoint', player=player['id'], progress=step + 1)
@@ -119,4 +120,4 @@ def merge_checkpoint(known, incoming):
         known['lantern_trail'] = candidate
         if candidate == COMPLETE:
             # The room keeps its own inventory, including rewards for this trail.
-            known['inventory']['relic'] += REWARD
+            give_item(known, 'relic', REWARD)

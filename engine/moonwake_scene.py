@@ -164,10 +164,11 @@ class MoonwakeScene:
             look=look*(1.-cut)+np.array((4.,23.+7.*math.sin(u*math.pi),-d-27.))*cut
             fov=55.-8.*cut
         else:
-            roll=flight.vx*.0017
-            fov+=max(0.,flight.speed-18.)*.35
-            knock=max(0.,1.-(flight.time-flight.hurt_at)*2.6)
-            eye[0]+=.16*knock*math.sin(t*49.)
+            if self.camera.motion:
+                roll=flight.vx*.0017
+                fov+=max(0.,flight.speed-18.)*.35
+                knock=max(0.,1.-(flight.time-flight.hurt_at)*2.6)
+                eye[0]+=.16*knock*math.sin(t*49.)
             pivot=np.array((x,y+2.,-d))
             yaw,pitch=self.camera.yaw,self.camera.pitch
             cy,sy=math.cos(yaw),math.sin(yaw)
@@ -420,7 +421,7 @@ class MoonwakeScene:
         self.mirror_fbo.use()
         ctx.viewport=(0,0,self.mirror.width,self.mirror.height)
         ctx.clear(0.,0.,0.,0.,depth=1.)
-        if base.quality=='high':
+        if base.quality in ('high','ultra'):
             flip=np.diag((1.,-1.,1.,1.))
             self.objects['vp'].write((cam.vp@flip).T.astype('f4').tobytes())
             self.objects['eye'].value=tuple(cam.eye*(1.,-1.,1.))
@@ -466,7 +467,7 @@ class MoonwakeScene:
         ctx.viewport=(0,0,base.w,base.h)
         self.post['scene']=0
         self.post['pixel']=(1./base.rw,1./base.rh)
-        self.post['surge']=min(1.,max(0.,(flight.speed-18.)/17.)) if flight else 0.
+        self.post['surge']=min(1.,max(0.,(flight.speed-18.)/17.)) if flight and self.camera.motion else 0.
         base.hdr.use(0)
         self.post_vao.render(moderngl.TRIANGLE_STRIP)
         base.draw_ui(ui)

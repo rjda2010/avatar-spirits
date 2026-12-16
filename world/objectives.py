@@ -1,7 +1,7 @@
 """Journal objectives derived from the shared world and current character."""
 from dataclasses import dataclass
 from math import atan2, degrees
-from world import beacon, crossing, lanterns, tidesong
+from world import beacon, crossing, lanterns, tidesong, starfall, gardens
 
 from world.archive import KEEPER_ID, can_wear_mantle
 from world.flight import COURSES, has_glider
@@ -35,11 +35,15 @@ def objectives(snapshot, character, pin=None):
     available = {}
     if pin is not None:
         available['pin'] = Objective('Mijn kaartspeld', 'Volg de speld naar de plek die je hebt gemarkeerd.', pin)
+    for ally in snapshot.get('players', ()):
+        if ally.get('shared_pin'):
+            name = ally['character']['name']
+            available['party:'+ally['id']] = Objective('Speld van '+name, 'Ga naar het verzamelpunt.', tuple(ally['shared_pin']))
     witnesses={npc['id']:(npc['x'],npc['z']) for npc in crossing.cast(character)}
     if quest['finished']:
         story = archive_objective(snapshot,character)
     elif not quest['started']:
-        story = Objective('Keeper Reijer', 'Speak with Reijer in Lantern Haven.', witnesses['sena'])
+        story = Objective('Keeper Reijer', 'Spreek met Reijer in Lantern Haven.', witnesses['sena'])
     else:
         enemies = {enemy['id']: enemy for enemy in snapshot['enemies']}
         for shrine in SHRINES:
@@ -48,14 +52,14 @@ def objectives(snapshot, character, pin=None):
             landmark = LANDMARK_BY_ID[shrine]
             guardian = enemies.get(shrine)
             if guardian and guardian['hp'] > 0:
-                instruction = 'Free the corrupted guardian.'
+                instruction = 'Bevrijd de aangetaste wachter.'
                 position = destination(guardian)
             else:
-                instruction = 'Approach the shrine and restore its echo.'
+                instruction = 'Ga naar het heiligdom en herstel de echo.'
                 position = destination(landmark)
             available[shrine] = Objective(landmark['name'], instruction, position)
-        story = next(iter(available.values()), Objective(
-            'The Hollow Between', 'Free Nahl from the corruption.',
+        story = next((available[key] for key in SHRINES if key in available), Objective(
+            'The Hollow Between', 'Bevrijd Nahl van de duisternis.',
             destination(enemies.get('rift', LANDMARK_BY_ID['rift'])),
         ))
     moon=Objective(tidesong.TITLE,tidesong.instruction(character,quest),tidesong.destination(character,quest))
@@ -65,10 +69,15 @@ def objectives(snapshot, character, pin=None):
     available['story'] = story
     available['moonwake'] = moon
     available['lanterns'] = Objective(lanterns.TITLE, lanterns.instruction(character), lanterns.target(character))
+    bearer = next((p for p in snapshot.get('players', ()) if p['character'].get('uid') == character.get('uid')), None)
+    step = starfall.stage(character)
+    hint, point = starfall.objective(character, bearer is not None and 'star_until' in bearer)
+    available['starfall'] = Objective(starfall.CHAPTERS[starfall.chapter(step)], hint, point)
+    hint, point = gardens.objective(character, snapshot.get('day_time', 0.))
+    available['gardens'] = Objective(gardens.TITLE, hint, point)
     stage = beacon.stage(character)
     available['beacon'] = Objective(beacon.TITLE, beacon.HINTS[stage], beacon.DOCK if stage>=3 else beacon.ORGAN)
     if stage == beacon.DONE:
-        bearer = next((p for p in snapshot['players'] if p['character']['uid']==character['uid']), None)
         if bearer:
             unopened = (item for item in snapshot['items'] if item['kind']=='chest' and item['id'] not in snapshot['opened'])
             nearest = min(unopened, key=lambda item: (item['x']-bearer['x'])**2+(item['z']-bearer['z'])**2, default=None)
@@ -89,11 +98,11 @@ def objectives(snapshot, character, pin=None):
     if character['side_done']:
         return available
     if not character['side_active']:
-        taro = Objective('A Small Kindness', 'Ask Naoufal about the lost voices.', witnesses['taro'])
+        taro = Objective('A Small Kindness', 'Vraag Naoufal naar de verdwenen stemmen.', witnesses['taro'])
     elif essence < 5:
-        taro = Objective('A Small Kindness', f'Gather spirit essence by freeing spirits ({essence}/5).')
+        taro = Objective('A Small Kindness', f'Verzamel essentie door geesten te bevrijden ({essence}/5).')
     else:
-        taro = Objective('A Small Kindness', 'Return five spirit essences to Naoufal.', witnesses['taro'])
+        taro = Objective('A Small Kindness', 'Breng vijf eenheden essentie naar Naoufal.', witnesses['taro'])
     available['taro'] = taro
     return available
 

@@ -171,6 +171,7 @@ def play(captures=None,legacy=False):
                 for _ in range(12):g.update(dt)
                 assert any(e['kind']=='counterstrike' for e in g.snapshot['events'])
                 before=copy.deepcopy(g.sim.persistent())
+                departure_time = g.sim.time
                 g.action('panel:pause')
                 click('moon_start')
                 walk(tidesong.SHELL);interact()
@@ -178,7 +179,13 @@ def play(captures=None,legacy=False):
                 assert g.state=='moonwake'
                 key(pygame.K_ESCAPE)
                 click('moon_exit');g.update(dt)
-                assert g.state=='play' and g.sim.persistent()==before
+                after = g.sim.persistent()
+                # Walking back to the shell advances daylight. Check elapsed time
+                # independently and compare every other saved world field exactly.
+                elapsed = g.sim.time - departure_time
+                expected_day = (before.pop('day_time') + elapsed) % 540.
+                assert math.isclose(after.pop('day_time'), expected_day, abs_tol=1e-8)
+                assert g.state=='play' and after==before
                 g.action('leave')
                 g.start_solo()
                 assert MOONCALF in g.current()['character']['lore']

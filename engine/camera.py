@@ -1,7 +1,8 @@
 """Third-person orbit camera with screen-relative movement and a collision boom."""
 import math
 import numpy as np
-from world.terrain import height, floor_height, PROPS, ARCHIVE_COLUMNS
+from world.terrain import height, floor_height, props_in_bounds, ARCHIVE_COLUMNS, GARDEN_COLUMNS, GARDEN_SOLIDS
+from world.gardens import MARKET
 
 # How far the lens may rise over a boulder or hill before it pulls in instead.
 MAX_LIFT = 3.2
@@ -85,8 +86,8 @@ def ground_lift(start, end, padding=.35, samples=24):
     lift = 0.
     for i in range(1, samples + 1):
         t = i / samples
-        point = start + delta * t
-        deficit = floor_height(point[0], point[2]) + padding - point[1]
+        deficit = (floor_height(start[0]+delta[0]*t,start[2]+delta[2]*t)
+                   + padding - (start[1]+delta[1]*t))
         if deficit > 0:
             lift = max(lift, deficit / t)
     return lift
@@ -99,12 +100,11 @@ def obstruction_fraction(start, end):
     padding = .24
     for i in range(1, 41):
         t = i / 40
-        point = start + delta * t
-        if point[1] < floor_height(point[0], point[2]) + padding:
+        if start[1]+delta[1]*t < floor_height(start[0]+delta[0]*t,start[2]+delta[2]*t)+padding:
             fraction = max(0., (i - 1) / 40)
             break
-    for kind, x, z, scale, _ in PROPS:
-        if kind != 'tree':
+    for kind, x, z, scale, _ in props_in_bounds(start[0],start[2],end[0],end[2]):
+        if kind not in ('tree', 'maple'):
             continue  # Boulders are tested against their real surface above.
         radius = .36 * scale + padding
         if x + radius < min(start[0], end[0]) or x - radius > max(start[0], end[0]):
@@ -127,7 +127,23 @@ def obstruction_fraction(start, end):
             hit = segment_box(start, delta, low, high)
             if hit is not None:
                 fraction = min(fraction, hit)
-    for x,z,width,tall in ARCHIVE_COLUMNS:
+    # Canvas extends beyond the counters. The boom may pass underneath it.
+    for x,z in MARKET:
+        if max(start[0],end[0])<x-2.7 or min(start[0],end[0])>x+2.7:
+            continue
+        base = height(x,z)
+        hit = segment_box(start,delta,(x-2.63,base+3.57,z-1.94),(x+2.63,base+4.9,z+1.94))
+        if hit is not None:
+            fraction = min(fraction,hit)
+    for x,z,width,depth,tall in GARDEN_SOLIDS:
+        if x+width+padding<min(start[0],end[0]) or x-width-padding>max(start[0],end[0]):
+            continue
+        base=height(x,z)
+        hit=segment_box(start,delta,(x-width-padding,base-padding,z-depth-padding),
+                        (x+width+padding,base+tall+padding,z+depth+padding))
+        if hit is not None:
+            fraction=min(fraction,hit)
+    for x,z,width,tall in (*ARCHIVE_COLUMNS, *GARDEN_COLUMNS):
         radius=width+.15+padding
         if x+radius<min(start[0],end[0]) or x-radius>max(start[0],end[0]):
             continue
@@ -152,6 +168,8 @@ class Camera:
         self.eye = np.array([0., 6., 12.])
         self.vp = np.eye(4, dtype='f4')
         self.shake = 0.
+        self.motion = True
+        self.lead = 0.
         self.boom_distance = self.distance
         self.clear_distance = self.distance
         self.lift = 0.
@@ -179,10 +197,16 @@ class Camera:
         self.boom_distance = self.clear_distance = self.distance
         self.lift = 0.
         self.shake = 0.
+        self.lead = 0.
 
     def update(self, p, dt, aspect, time):
         dt = max(0., dt)
         goal = np.array([p['x'], p['y'] + 1.8, p['z']])
+        speed = 1. if p.get('gliding') else .65 if p.get('sprinting') and p.get('moving') else 0.
+        self.lead += (speed - self.lead) * (1. - math.exp(-5. * dt))
+        if self.motion:
+            goal[0] += math.sin(p.get('yaw', self.yaw)) * self.lead
+            goal[2] += math.cos(p.get('yaw', self.yaw)) * self.lead
         # Snap after teleport/fast travel; do not fly across the whole world.
         if np.linalg.norm(goal - self.target) > 12:
             self.target = goal
@@ -212,11 +236,12 @@ class Camera:
             self.clear_distance += (safe - self.clear_distance) * (1 - math.exp(-7 * dt))
         eye = self.target + direction * self.clear_distance
         self.shake = max(0, self.shake - dt * 1.8)
-        eye[0] += math.sin(time * 84) * self.shake * .07
-        eye[1] += math.cos(time * 71) * self.shake * .05
+        if self.motion:
+            eye[0] += math.sin(time * 84) * self.shake * .07
+            eye[1] += math.cos(time * 71) * self.shake * .05
         self.eye = eye
-        # A fixed FOV avoids repeated camera pumping while fighting.
-        self.vp = perspective(math.radians(61), aspect) @ look_at(eye, self.target)
+        fov = 61. + (5. * self.lead if self.motion else 0.)
+        self.vp = perspective(math.radians(fov), aspect) @ look_at(eye, self.target)
 
     def project(self, x, y, z, w, h):
         p = self.vp @ np.array([x, y, z, 1])
