@@ -1,8 +1,8 @@
 Pak de hele ZIP uit in een korte map, bijvoorbeeld C:\Users\<jouw naam>\Games. Een heel lang pad (diep weggestopte mappen) zorgt ervoor dat Windows bestanden overslaat en de game niet start.
-Windows (64-bit): dubbelklik op Launch Spirits.exe of Launch Spirits.bat. Installeer zo nodig Python 3.13 of 3.12 met de Python Launcher. De eerste start installeert de pakketten via internet.
+Windows (64-bit): dubbelklik op Launch Spirits.exe of Launch Spirits.bat. Installeer zo nodig Python 3.11, 3.12 of 3.13 met de Python Launcher. De eerste start installeert de pakketten via internet.
 Mac: open Launch Spirits.command.
 
-De watertuinen • 1.11.0
+De watertuinen • 1.11.1
 
 Kies De watertuinen in het hoofdmenu en praat met Nima via E. Open de tuin via Esc → De watertuinen om de stroom en de stand van de sluizen te bekijken. Volg op het kompas wijst je naar de volgende stap.
 

@@ -4,7 +4,8 @@ import pygame
 from config import ELEMENTS,VERSION
 from player.progression import max_hp,needed
 from world.archive import KEEPER_ID, PHASES, can_wear_mantle, distance_to
-from world.combat import imminent_hit
+from world.combat import imminent_hit, in_perfect_window
+from world.grove import GUARDIAN_ID, TITLE as GROVE_TITLE
 from world.flight import COURSES, at_launch, has_glider, medal
 from world.objectives import LANDMARK_BY_ID, SHRINES, Objective, bearing_offset, objectives
 from world.terrain import collectible_available, LORE, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
@@ -26,7 +27,7 @@ class Interface:
         if key not in self.fonts:
             self.fonts[key]=pygame.font.SysFont('Georgia,DejaVu Serif' if serif else 'Segoe UI,Arial,DejaVu Sans',size)
         return self.fonts[key]
-    def text(self,text,x,y,size=18,color=INK,serif=False,center=False):
+    def text(self,text,x,y,size=18,color=INK,serif=False,center=False,right=False):
         # Reuse glyph runs across frames. Cap memory for timers and changing labels.
         key = (str(text),size,serif,tuple(color))
         im = self.labels.get(key)
@@ -37,6 +38,7 @@ class Interface:
             self.labels[key] = im
         r = im.get_rect(topleft=(int(x),int(y)))
         if center:r.midtop=(int(x),int(y))
+        elif right:r.topright=(int(x),int(y))
         self.surface.blit(im,r);return r
     def fitted(self, label, x, y, width, size, color=INK, serif=False, center=False):
         # Names and key bindings can be wider than the default layout.
@@ -160,7 +162,9 @@ class Interface:
         self.text(g.code_input or 'Voer de kamercode in',678,381,21,INK if g.code_input else MUTED)
         self.button('Deelnemen',(661,500,509,52),'join',bool(g.profile),True)
         self.wrap('Om samen te spelen moeten de computers elkaar kunnen bereiken. Gebruik bijvoorbeeld hetzelfde lokale netwerk.',80,618,1100,17)
-        if not g.profile:
+        if g.net_error:
+            self.wrap(g.net_error,80,655,1100,17,GOLD,1.22)
+        elif not g.profile:
             self.text('Maak eerst een personage aan via Reis beginnen.',80,657,18,GOLD)
         self.button('Terug',(80,704,200,38),'back')
     def hud(self,g,s,p,objective):
@@ -192,13 +196,17 @@ class Interface:
             self.caption(g.renderer.weather.label,1158,214,14,INK)
         if p['hp'] < max_hp(c)*.35 and p['hp'] > 0 and c['inventory']['tonic']:
             self.caption(f"H   Herstellen   ·   {c['inventory']['tonic']} drankjes",640,500,18,(255,171,136))
+        guardian=None
         for enemy in s['enemies']:
             if enemy['hp']<=0:continue
             if enemy['id']==KEEPER_ID:
-                if distance_to(p,ARCHIVE_ARENA)<26:self.keeper_health(enemy)
+                if distance_to(p,ARCHIVE_ARENA)<26:boss=enemy
                 continue
             d=math.hypot(enemy['x']-p['x'],enemy['z']-p['z'])
             if d>38:continue
+            if enemy['id']==GUARDIAN_ID and d<30:
+                guardian=enemy
+                continue
             boss=enemy['kind'] in ('boss','final');pos=g.camera.project(enemy['x'],height(enemy['x'],enemy['z'])+(6.7 if boss else 3.1),enemy['z'],1280,800)
             if pos:
                 x,y=pos;w=125 if boss else 65;self.bar(x-w/2,y,w,5,enemy['hp']/enemy['max_hp'],(210,116,186))
@@ -229,7 +237,7 @@ class Interface:
             destination='de ingang van het Archief' if in_archive and s['archive']['started'] else 'Haven'
             self.panel((420,320,440,126));self.text('De lantaarns helpen je',640,342,32,INK,True,True);self.text(f'Terug naar {destination} over {math.ceil(p["down"])}…',640,396,18,GOLD,center=True)
         elif not g.dialogue and not g.panel:
-            if in_archive:self.archive_prompt(s,p,g.settings['controls']['interact'].upper())
+            if in_archive:self.archive_prompt(s,p,controls['interact'].upper())
             self.flight_hud(g,s,p)
             if objective.title in (crossing.TITLE,tidesong.TITLE) and not p['gliding'] and not p.get('ferry_trip'):
                 tx,tz=objective.position
@@ -265,6 +273,11 @@ class Interface:
                 )
                 for i,label in enumerate(lines):
                     self.fitted(label,43,671+i*24,292,14 if i==3 else 15,MUTED if i==3 else INK)
+        if guardian and p['hp']>0 and not g.panel:
+            self.panel((451,86,378,62),215)
+            self.text(GROVE_TITLE,640,94,17,INK,True,True)
+            color=(255,214,129) if in_perfect_window(guardian) else (210,116,186)
+            self.bar(472,128,336,7,guardian['hp']/guardian['max_hp'],color)
         if g.hit_marker > 0:
             for a in (-1,1):
                 for b in (-1,1):
@@ -624,8 +637,10 @@ class Interface:
             active = st.get(key,True)
             self.button(label + ('   ·   Aan' if active else '   ·   Uit'),(90,568+i*44,228,37),key,accent=active)
         self.button('Volledig scherm   ·   F11',(331,568,197,37),'fullscreen',accent=st['fullscreen'])
-        self.text(f'Beeld   {g.renderer.w} × {g.renderer.h}',339,625,15,INK)
-        self.text(f'3D   {g.renderer.rw} × {g.renderer.rh}',339,656,15,MUTED)
+        from engine.game import SHAKE_LABELS
+        w,h=st['resolution']
+        self.button(f'Venster   {w} × {h}',(331,612,197,37),'resolution',not st['fullscreen'])
+        self.button('Schermtrilling   '+SHAKE_LABELS[st['shake']],(331,656,197,37),'shake')
         pygame.draw.line(self.surface,(*GOLD,70),(578,219),(578,732))
         self.text('BESTURING · '+('druk op een toets…' if g.rebinding else 'klik om te wijzigen'),632,214,15,GOLD)
         labels = {

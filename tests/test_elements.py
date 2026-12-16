@@ -43,12 +43,13 @@ class ElementTests(unittest.TestCase):
         self.cast('heavy')
         self.tick(10)
         before = self.enemy['hp']
+        burn_tick = self.enemy['burn_dps'] * .5
         self.cast('light')
         self.tick(9)
         self.verify_combo('ignite')
         self.assertAlmostEqual(before-self.enemy['hp'], 15*1.55)
         self.tick(8)
-        self.assertAlmostEqual(before-self.enemy['hp'], 15*(1.55+.16))
+        self.assertAlmostEqual(before-self.enemy['hp'], 15*(1.55+.16)+burn_tick)
         self.tick(70)
         self.assertFalse(self.sim.fields)
 

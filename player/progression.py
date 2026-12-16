@@ -86,10 +86,13 @@ def bind_key(controls, action, key):
     controls[action] = key
 
 
+RESOLUTIONS=((1024,640),(1280,800),(1440,900),(1600,900),(1920,1080))
+
+
 def settings():
     current = {'volume':.4, 'sensitivity':.005, 'quality':'high', 'fullscreen':False,
                'camera_motion':True, 'control_hints':True, 'cycle_light':True, 'weather':True,
-               'difficulty':'normal', 'lessons':{}}
+               'difficulty':'normal', 'lessons':{}, 'resolution':[1280,800], 'shake':'subtle'}
     try:
         values = json.loads((SAVE_DIR/'settings.json').read_text(encoding='utf-8'))
     except (OSError,ValueError,RecursionError):
@@ -99,6 +102,12 @@ def settings():
             if isinstance(current.get(key), bool) and type(value) is not bool:
                 continue
             current[key] = value
+    resolution=current['resolution']
+    if not (isinstance(resolution,list) and len(resolution)==2 and
+            all(type(value) is int and 320<=value<=8192 for value in resolution)):
+        current['resolution']=[1280,800]
+    if current['shake'] not in ('off','subtle','full'):
+        current['shake']='subtle'
     if current['difficulty'] not in ('story','normal','expert'):
         current['difficulty'] = 'normal'
     if current['quality'] not in ('ultra','high','medium','low','minimal'):
@@ -148,6 +157,8 @@ def validate_profile(profile):
     if not isinstance(profile['skills'],dict) or any(type(profile['skills'].get(b)) is not int or not 0<=profile['skills'][b]<=3 for b in BRANCHES):raise ValueError('Invalid skill tree')
     if not isinstance(profile['inventory'],dict) or any(type(profile['inventory'].get(k)) is not int or not 0<=profile['inventory'][k]<=ITEM_LIMIT for k in ('tonic','essence','relic')):raise ValueError('Invalid inventory')
     if any(not isinstance(profile[k],list) or not all(isinstance(v,str) for v in profile[k]) for k in ('discovered','lore')):raise ValueError('Invalid discovery journal')
+    milestones=profile.get('milestones',[])
+    if not isinstance(milestones,list) or len(milestones)>64 or not all(isinstance(v,str) and len(v)<=32 for v in milestones):raise ValueError('Invalid milestones')
     if not valid_records(profile.get('sky_records',{})):raise ValueError('Invalid Sky Trails records')
     if not valid_best(profile.get('moonwake_best',0)):raise ValueError('Invalid Moonwake record')
     if 'crossing' in profile and not valid_crossing(profile['crossing']):raise ValueError('Invalid ferry journal')

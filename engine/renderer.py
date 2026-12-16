@@ -3,10 +3,13 @@ import numpy as np
 import moderngl
 import pygame
 from config import ELEMENTS,ROOT
-from world.archive import KEEPER_ID, can_wear_mantle
-from world.combat import NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS, impact_radius, windup_duration
+from world.archive import KEEPER_ID, can_wear_mantle, inside_hazard
+from world.combat import NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS, impact_radius, windup_duration, danger_shapes, windup_progress, in_perfect_window
+from world.grove import GUARDIAN_ID
 from world.flight import COURSES, GATE_RADIUS, UPDRAFTS
 from world.terrain import collectible_available,height,biome,PROPS,LANDMARKS,ATLAS_LANDMARKS,ARCHIVE,ARCHIVE_BELLS,ARCHIVE_CACHE,ARCHIVE_LEVEL,archive_distance,ferry_channel
+from world.terrain import (HAVEN_TOWER,HAVEN_WELL,HAVEN_NORTH_GATE,GROVE_GATE,
+                           GROVE_TREES,GROVE_STONES,GROVE_CENTER,GROVE_APPROACH,ROUTE_LANTERNS,gate_posts)
 from effects.sprites import SpriteRenderer
 from player.animation import BendingAnimator, DURATIONS, RELEASE
 from engine.camera import look_at
@@ -177,12 +180,59 @@ class Renderer:
     def prepare_world(self):
         if self.static_vao is not None:
             return
-        main,detail=self.build_world()
+        terrain,main,detail=self.build_world()
         self.static_dummy=self.ctx.buffer(np.zeros(14,dtype='f4').tobytes())
-        self.layers={'main':self.static_layer(main),'detail':self.static_layer(detail)}
+        self.layers={'terrain':self.static_layer(terrain),'main':self.static_layer(main),'detail':self.static_layer(detail)}
         self.static_vao=self.layers['main']['vao'];self.static_vbo=self.layers['main']['vbo']
         from engine.ground_cover import GroundCover
         self.ground_cover = GroundCover()
+        # Pre-cache static light/prop heights so render() does not recompute terrain trig every frame.
+        self._haven_lamps=tuple((x,height(x,z),z) for x,z in ((-5,3),(5,6),(-6,20),(7,30),(-20,21)))
+        self._route_lamps=tuple((x,height(x,z),z) for x,z in ROUTE_LANTERNS)
+        self._tower_pos=(HAVEN_TOWER[0],height(*HAVEN_TOWER),HAVEN_TOWER[1])
+        self._gate_lamps=tuple((px,height(px,pz),pz,is_grove) for gate,is_grove in ((HAVEN_NORTH_GATE,False),(GROVE_GATE,True))
+                               for px,pz in gate_posts(gate,span=2.45))
+        self._grove_runes=tuple((x,height(x,z),z,a,2.4+.6*math.sin(i*1.9)) for i,(x,z,a) in enumerate(GROVE_STONES))
+        self._landmark_y={lm['id']:height(lm['x'],lm['z']) for lm in LANDMARKS}
+        self._bell_y={b['id']:height(b['x'],b['z']) for b in ARCHIVE_BELLS}
+        rng=random.Random(909)
+        instances=[]
+        gx,gz=GROVE_CENTER
+        for i in range(174000):
+            x,z=rng.uniform(-205,205),rng.uniform(-205,205)
+            if biome(x,z) not in ('earth','air') or abs(x-(34+8*math.sin(z*.022)))<5:
+                continue
+            if archive_distance(x,z)<25:continue
+            # Keep the Haven flagstone plaza and house footprints tidy.
+            if (x*x+(z-12)**2<42 or any(abs(x-hx)<3.9 and abs(z-hz)<3.6 for hx,hz in ((-12,15),(12,23),(-13,29)))):
+                continue
+            edge=trail_distance(x,z)
+            patch=math.sin(x*.28+z*.12)*math.cos(z*.20-x*.13)
+            if edge<rng.uniform(1.25,2.12) or patch<-.40 and rng.random()<.67:
+                continue
+            size=rng.uniform(.38,.69)*(.85+.21*patch)
+            shade=rng.uniform(.72,1.10)
+            # Lush emerald tufts in the Whispering Grove, warm sunlit meadow grass elsewhere.
+            if (x-gx)**2+(z-gz)**2<784:
+                color=(.21*shade,.41*shade,.20*shade)
+            else:
+                color=(.32*shade,.415*shade,.182*shade)
+            instances.append((x,height(x,z)-.035,z,size,size,size,rng.random()*math.tau,0.,0.,*color,-1.,1.))
+        self.grass_instances=np.array(instances,dtype='f4')
+        # Bucket grass into 24-unit world cells so each frame only touches the nearby cells.
+        self.grass_cell=24.
+        self.grass_grid={}
+        if len(self.grass_instances):
+            cx=np.floor(self.grass_instances[:,0]/self.grass_cell).astype('i4')
+            cz=np.floor(self.grass_instances[:,2]/self.grass_cell).astype('i4')
+            keys=cx*1024+cz
+            order=np.argsort(keys,kind='stable')
+            sorted_grass=self.grass_instances[order]
+            sorted_keys=keys[order]
+            cuts=np.r_[0,np.flatnonzero(np.diff(sorted_keys))+1,len(sorted_keys)]
+            for s,e in zip(cuts[:-1],cuts[1:]):
+                idx=order[s]
+                self.grass_grid[(int(cx[idx]),int(cz[idx]))]=np.ascontiguousarray(sorted_grass[s:e])
 
     def draw_static(self,view_projection,eye=None,shadow=False):
         # Pebbles and small stones are a separate layer that light presets leave out.
@@ -311,9 +361,18 @@ class Renderer:
         self.rw=max(320,int(self.w*self.preset['scale']));self.rh=max(200,int(self.h*self.preset['scale']))
         self.build_targets()
 
+    def resize(self,w,h):
+        w,h=max(640,int(w)),max(400,int(h))
+        if (w,h)==(self.w,self.h):return
+        self.w,self.h=w,h
+        self.final_frame.release()
+        self.final_frame=self.ctx.framebuffer(self.ctx.renderbuffer((w,h),components=4))
+        self.rw=max(320,int(w*self.preset['scale']));self.rh=max(200,int(h*self.preset['scale']))
+        self.build_targets()
+
     def build_world(self):
         env_meshes={**self.meshes,'sphere':sphere(12,8),**{f'crag{i}':crag_mesh(156+i) for i in range(4)}}
-        pieces=[terrain_mesh()];detail=[]
+        terrain=terrain_mesh();pieces=[];detail=[]
         def add(kind,x,y,z,s,col,yaw=0,material=0,into=None):
             mesh=transformed(env_meshes[kind],(x,y,z),s,col,yaw)
             mesh[:,9]=material;(pieces if into is None else into).append(mesh)
@@ -423,7 +482,112 @@ class Renderer:
                 add('cube',hx+side*3.53,y+3.65,hz,(.10,.09,3.42),(.48,.39,.30),material=2)
                 add('cylinder',hx+side*2.8,y+2.6,hz-3.,(.19,.27,.19),(.91,.58,.23))
             for j in range(5):add('cube',hx,y+.12,hz-3-j*.8,(1.,.12,.35),(.84,.82,.73),material=4)
-        return np.concatenate(pieces),np.concatenate(detail)
+        self.build_landmarks(add,pieces,detail)
+        return terrain,np.concatenate(pieces),np.concatenate(detail)
+
+    def build_landmarks(self,add,pieces,detail):
+        """1.9 landmarks, baked once: Haven's lantern tower, well, entrance gates, close-up courtyard
+        details, the stone lanterns along the Grove road, and the Grove's ancient trees and monoliths."""
+        wood=(.46,.36,.27);dark=(.27,.22,.18);stone=(.78,.76,.70);paper=(.95,.78,.52);tile=(.56,.26,.19)
+        def build_gate(gate,mossy=False):
+            cx,cz,yaw=gate;cs,sn=math.cos(yaw),math.sin(yaw);span=3.1
+            y0=max(height(px,pz) for px,pz in gate_posts(gate,span))
+            pillar_col=(.56,.60,.52) if mossy else wood
+            mat=4 if mossy else 2
+            for side in (-1,1):
+                px,pz=cx+side*cs*span,cz-side*sn*span
+                py=height(px,pz)
+                add('cylinder',px,py+.35,pz,(.58,.38,.58),stone,material=4)
+                add('cylinder',px,y0+2.55,pz,(.26,2.55,.26),pillar_col,material=mat)
+                # Lantern bracket arms jutting inward from each post.
+                bx,bz=cx+side*cs*(span-.65),cz-side*sn*(span-.65)
+                add('cube',bx,y0+4.15,bz,(.55,.08,.09),dark,yaw,material=2)
+            # Twin crossbeams and curved tiled lintel cap.
+            add('cube',cx,y0+4.55,cz,(span+.75,.18,.22),wood,yaw,material=2)
+            add('cube',cx,y0+5.18,cz,(span+1.15,.22,.32),(.42,.46,.36) if mossy else tile,yaw,material=4 if mossy else 9)
+            add('cube',cx,y0+5.44,cz,(span+1.30,.09,.44),(.26,.30,.28),yaw,material=9)
+            for s in (-1.3,0.,1.3):
+                add('cube',cx+s*cs,y0+4.86,cz-s*sn,(.11,.28,.12),dark,yaw,material=2)
+        build_gate(HAVEN_NORTH_GATE,mossy=False)
+        build_gate(GROVE_GATE,mossy=True)
+        # Haven Lantern Tower: tall skyline beacon visible from spawn and from the Grove road.
+        tx,tz=HAVEN_TOWER;ty=height(tx,tz)
+        add('cylinder',tx,ty+.30,tz,(2.15,.30,2.15),stone,material=4)
+        add('cylinder',tx,ty+.66,tz,(1.72,.14,1.72),(.85,.82,.74),material=4)
+        for sx in (-1,1):
+            for sz in (-1,1):
+                add('cylinder',tx+sx*1.05,ty+5.0,tz+sz*1.05,(.17,4.8,.17),wood,material=2)
+                add('cube',tx+sx*1.05,ty+2.4,tz,(.07,.07,1.05),dark,material=2)
+                add('cube',tx,ty+2.4,tz+sz*1.05,(1.05,.07,.07),dark,material=2)
+                add('cube',tx+sx*1.05,ty+5.3,tz,(.07,.07,1.05),dark,material=2)
+                add('cube',tx,ty+5.3,tz+sz*1.05,(1.05,.07,.07),dark,material=2)
+        for level in (3.8,7.6):
+            add('cube',tx,ty+level,tz,(1.55,.11,1.55),wood,material=2)
+        for side in (-1,1):
+            add('cube',tx+side*1.52,ty+8.08,tz,(.05,.44,1.52),dark,material=2)
+            add('cube',tx,ty+8.08,tz+side*1.52,(1.52,.44,.05),dark,material=2)
+        add('cone',tx,ty+10.35,tz,(2.15,1.15,2.15),tile,.785,material=9)
+        # Open lantern cage (four corner mullions + sill/lintel) so the glowing beacon shines out clearly.
+        for sx in (-1,1):
+            for sz in (-1,1):
+                add('cube',tx+sx*.56,ty+8.75,tz+sz*.56,(.055,.64,.055),dark,material=2)
+        for dy in (8.16,9.34):
+            add('cube',tx,ty+dy,tz,(.64,.06,.64),dark,material=2)
+        for i in range(6):
+            angle=i*math.tau/6
+            add('cube',tx+math.sin(angle)*1.82,ty+.62,tz+math.cos(angle)*1.82,(.35,.3,.28),(.70,.68,.62),angle,4,into=detail)
+        # Haven Stone Well: close-up village craftsmanship right beside the plaza.
+        wx,wz=HAVEN_WELL;wy=height(wx,wz)
+        add('cylinder',wx,wy+.44,wz,(.96,.44,.96),(.74,.71,.65),material=4)
+        add('cylinder',wx,wy+.88,wz,(1.04,.07,1.04),(.84,.81,.74),material=4)
+        add('cylinder',wx,wy+.84,wz,(.78,.04,.78),(.14,.32,.38))
+        for side in (-1,1):add('cube',wx+side*.86,wy+1.45,wz,(.08,1.05,.08),wood,material=2)
+        # Pitched clay-tile shelter roof over the well.
+        add('cube',wx,wy+2.42,wz,(1.26,.08,.82),tile,material=9)
+        add('cube',wx,wy+2.56,wz,(1.20,.09,.56),tile,material=9)
+        add('cube',wx,wy+2.70,wz,(1.16,.09,.28),(.44,.22,.17),material=9)
+        add('cube',wx,wy+2.80,wz,(1.22,.05,.10),dark,material=9)
+        add('cylinder',wx,wy+1.98,wz,(.12,.82,.12),(.58,.46,.30),math.pi/2,material=2)
+        add('cylinder',wx+.22,wy+1.42,wz,(.17,.22,.17),(.45,.34,.22),material=2,into=detail)
+        # Close-up Haven plaza details: cedar benches, stepping flagstones, workshop crates, trail signpost.
+        for bx,bz,byaw in ((-3.8,15.0,.45),(3.8,10.2,-.55)):
+            by=height(bx,bz)
+            add('cube',bx,by+.50,bz,(.88,.07,.32),wood,byaw,material=2,into=detail)
+            for s in (-.62,.62):
+                add('cube',bx+s*math.cos(byaw),by+.25,bz-s*math.sin(byaw),(.08,.25,.26),dark,byaw,material=2,into=detail)
+        for sx,sz in ((-1.8,6.8),(0.4,7.4),(2.2,8.4),(-2.6,17.2),(1.9,16.8)):
+            add('cylinder',sx,height(sx,sz)+.04,sz,(.55,.05,.48),(.82,.79,.71),sx,4,into=detail)
+        for cx,cz,cs in ((9.2,17.5,.42),(10.1,17.9,.34),(9.6,18.4,.36)):
+            cy=height(cx,cz)
+            add('cube',cx,cy+cs,cz,(cs,cs,cs),(.50,.39,.26),cx,2,into=detail)
+        # Wooden signpost pointing toward the Whispering Grove.
+        px,pz=-7.6,12.2;py=height(px,pz)
+        add('cylinder',px,py+1.25,pz,(.09,1.25,.09),dark,material=2,into=detail)
+        add('cube',px-.28,py+2.10,pz+.16,(.65,.14,.05),wood,GROVE_APPROACH+math.pi/2,material=2,into=detail)
+        # Stone trail lanterns along the Grove road (open carved window so the warm core shines out).
+        for lx,lz in ROUTE_LANTERNS:
+            ly=height(lx,lz)
+            add('cube',lx,ly+.18,lz,(.42,.18,.42),stone,material=4)
+            add('cylinder',lx,ly+.75,lz,(.16,.58,.16),stone,material=4)
+            add('cube',lx,ly+1.42,lz,(.36,.08,.36),stone,material=4)
+            for sx in (-.23,.23):
+                for sz in (-.23,.23):
+                    add('cube',lx+sx,ly+1.70,lz+sz,(.04,.22,.04),stone,material=4)
+            add('cone',lx,ly+2.14,lz,(.50,.24,.50),(.64,.62,.57),.785,material=4)
+        # The Whispering Grove: ancient tree ring, mossy monoliths and gnarled mossy roots.
+        for x,z,s,a in GROVE_TREES:
+            pieces.append(tree_mesh(x,z,s,a,False))
+        for i,(x,z,a) in enumerate(GROVE_STONES):
+            y=height(x,z);tall=2.4+.6*math.sin(i*1.9)
+            add(f'crag{i%4}',x,y+tall*.45,z,(.95,tall,.75),(.68,.73,.62),a,4)
+        gx,gz=GROVE_CENTER
+        for i in range(9):
+            a=i*math.tau/9+.35
+            for k in range(5):
+                r=7.2+k*1.35;ang=a+math.sin(k*.9+i)*.08
+                x,z=gx+math.sin(ang)*r,gz+math.cos(ang)*r
+                taper=1.-k*.16
+                add('cube',x,height(x,z)+.06*taper,z,(.24*taper,.16*taper,.86),(.40,.34,.24),ang,2,into=detail)
 
     def add(self,kind,pos,scale,color,yaw=0,glow=0,alpha=1,pitch=0,roll=0):
         if kind=='sphere' and max(scale)<.12:
@@ -714,47 +878,112 @@ class Renderer:
         if enemy['state']=='phase_change':
             part('flat_ring',0,.15,0,(4.4,.16,4.4),glow,.91)
 
-    def nova_warning(self, enemy, progress):
-        # Two dotted boundaries follow the hillside. A third row sweeps toward the outer edge.
-        center_x, center_z = enemy['x'], enemy['z']
-        sweep = NOVA_INNER_RADIUS + (NOVA_OUTER_RADIUS - NOVA_INNER_RADIUS) * progress
-        for radius, color in ((NOVA_INNER_RADIUS, (.94, .36, .51)),
-                              (NOVA_OUTER_RADIUS, (.94, .36, .51)), (sweep, (1., .64, .37))):
-            for index in range(36):
-                angle = math.tau * index / 36
-                x = center_x + math.sin(angle) * radius
-                z = center_z + math.cos(angle) * radius
-                floor = standing_height(x, z, height(x, z))
-                self.add('cube', (x, floor + .15, z), (radius * .058, .055, .075),
-                         color, angle, glow=.9)
+    def threat_marker(self,e,x,y,z,t,s):
+        """A glowing diamond over an attacking spirit; it turns white-hot when it is time to dodge."""
+        hot=in_perfect_window(e)
+        k=.9 if e['kind'] in ('boss','final') else .62
+        pulse=1.+(.22*math.sin(t*26.) if hot else .08*math.sin(t*8.))
+        color=(1.,.97,.86) if hot else (1.,.50,.12)
+        self.add('sphere',(x,y+.12*math.sin(t*5.),z),(.15*k*pulse,.36*k*pulse,.15*k*pulse),color,glow=1.)
+        self.add('ring',(x,y,z),(.42*k,.42*k,.42*k),color,t*3.,glow=.9,pitch=math.pi/2)
 
-    def archive_warnings(self,hazards,progress):
-        if not hazards:return
-        color=(1.,.39,.15)
-        opacity=.10+.29*progress
-        for hazard in hazards:
-            x,z=hazard['x'],hazard['z']
-            y=max(height(x,z),ARCHIVE_LEVEL)+.085
-            if hazard['shape']=='lane':
-                angle,width,length=hazard['angle'],hazard['width'],hazard['length']
-                cs,sn=math.cos(angle),math.sin(angle)
-                self.add('cube',(x,y,z),(width,.01,length),color,angle,glow=.32,alpha=opacity)
-                for side in (-1,1):
-                    self.add('cube',(x+side*width*cs,y+.016,z-side*width*sn),(.045,.014,length),
-                             color,angle,glow=.9,alpha=.85)
-                self.add('cube',(x,y+.023,z),(.10,.013,length*progress),color,angle,glow=.85,alpha=.68)
-            else:
-                radius=hazard['r']
-                annular=hazard['shape']=='ring'
-                self.add('warning_ring' if annular else 'warning_disc',(x,y,z),(radius,1.,radius),
-                         color,glow=.37,alpha=opacity)
-                self.add('flat_ring',(x,y+.02,z),(radius/1.065,.14,radius/1.065),color,glow=.65,alpha=.69)
-                if annular:
-                    inner=hazard['inner']/1.065
-                    self.add('flat_ring',(x,y+.04,z),(inner,.12,inner),color,glow=.92,alpha=.88)
-                elif progress>.06:
+    def grove_guardian(self,e,t):
+        """The Whispering Grove's corrupted guardian: a hunched tree spirit with antler branches."""
+        x,z,yaw=e['x'],e['z'],e['yaw']
+        y=standing_height(x,z,height(x,z))
+        state=e['state'];phase=e['phase']
+        charge=windup_progress(e) if state=='windup' else 0.
+        sag=1. if state in ('recover','stagger') else 0.
+        wobble=math.sin(t*14.)*.12 if state=='stagger' else 0.
+        sn,cs=math.sin(yaw),math.cos(yaw)
+        bark=(.56,.52,.46) if e['flash']>0 else ((.20,.17,.20) if phase==1 else (.24,.13,.22))
+        moss=(.23,.34,.20)
+        eye=(1.,.95,.8) if in_perfect_window(e) else ((.62,1.,.55) if phase==1 else (.95,.45,1.))
+        lean=-.25*charge+.35*sag
+        def part(mesh,lx,ly,lz,scale,color,glow=0.,roll=0.,pitch=0.):
+            ly2=ly-lz*lean*.3;lz2=lz+ly*lean*.18
+            self.add(mesh,(x+lx*cs+lz2*sn,y+ly2,z-lx*sn+lz2*cs),scale,color,yaw+wobble,glow,pitch=pitch+lean*.5,roll=roll)
+        breathe=1.+.03*math.sin(t*1.7)
+        part('veil',0,2.5,0,(2.3*breathe,2.7*(1.-.08*sag),1.9),bark)
+        part('veil',0,1.2,-.2,(2.6,1.5,2.2),moss)
+        part('spirit_mask',0,4.55-.4*sag,.75,(1.25,1.2,.75),(.66,.62,.52))
+        for side in (-1,1):
+            part('sphere',side*.38,4.75-.4*sag,1.18,(.15,.06,.12),eye,glow=1.,roll=side*.2)
+            # Antler branches, raised during a windup.
+            for j in range(3):
+                part('cone',side*(.7+j*.45),5.5+j*.55+charge*.6-.5*sag,.2-j*.15,(.16,.9-j*.18,.16),(.33,.27,.20),
+                     roll=side*(.55+j*.25+charge*.3))
+            # Root arms sweep forward while charging.
+            reach=.6+charge*1.4
+            part('veil',side*2.25,2.4+charge*.9,reach,(.7,1.4,.6),bark,roll=side*(.35+charge*.5))
+            for f in range(3):
+                part('cone',side*(2.25+(f-1)*.25),1.0+charge*.9,reach+.35,(.08,.55,.08),(.30,.24,.18),pitch=math.pi)
+        core=(.95,.85,.40) if e.get('vulnerable') else ((.45,.95,.55) if phase==1 else (.85,.40,.95))
+        part('sphere',0,2.9,1.15,(.42,.42,.3),core,glow=1. if e.get('vulnerable') else .7)
+        leaves=4 if phase==1 else 9
+        for i in range(leaves):
+            a=t*(.8+phase*.5)+i*math.tau/leaves
+            part('cone',math.sin(a)*3.2,3.3+math.sin(a*2.)*.7,math.cos(a)*3.2,(.12,.35,.22),(.40,.75,.35) if phase==1 else (.70,.35,.80),
+                 glow=.55,roll=a)
+        if state=='phase_change':
+            part('flat_ring',0,.15,0,(5.,.16,5.),core,glow=.95)
+
+    def danger_pass(self,enemies,viewer,t):
+        """Ground warnings for every windup, drawn translucent over the scene.
+
+        Shape = what will be hit (circle, lane, ring); the fill grows with the
+        windup; amber turns white-hot in the perfect-dodge window; outlines
+        follow the terrain and pulse brighter when the viewer stands inside.
+        """
+        if not enemies:return
+        vx,vz=(viewer['x'],viewer['z']) if viewer else (1e9,1e9)
+        def floor(x,z,archive):
+            y=height(x,z)
+            return (max(y,ARCHIVE_LEVEL) if archive else standing_height(x,z,y))+.12
+        for e in enemies:
+            shapes=danger_shapes(e)
+            if not shapes:continue
+            progress=windup_progress(e);hot=in_perfect_window(e);archive=e['id']==KEEPER_ID
+            fill=(1.,.86,.70) if hot else (1.,.42,.12)
+            edge=(1.,1.,.94) if hot else (1.,.24,.15)
+            for h in shapes:
+                inside=inside_hazard(vx,vz,h)
+                beat=.5+.5*math.sin(t*(24. if hot else 10.))
+                edge_glow=1. if inside else .85
+                edge_alpha=min(1.,(.75+.25*beat) if inside else .72)
+                fill_alpha=min(.62,(.10+.30*progress)*(1.35 if inside else 1.))
+                x,z=h['x'],h['z'];y=floor(x,z,archive)
+                if h['shape']=='lane':
+                    angle,width,length=h['angle'],h['width'],h['length']
+                    cs,sn=math.cos(angle),math.sin(angle)
+                    self.add('cube',(x,y,z),(width,.01,length),fill,angle,glow=.35,alpha=fill_alpha)
+                    self.add('cube',(x,y+.02,z),(width*.16,.012,length*progress),edge,angle,glow=.9,alpha=.7)
+                    steps=max(6,int(length*2/1.1))
+                    for side in (-1,1):
+                        for i in range(steps):
+                            u=-1+(2*i+1)/steps
+                            px=x+side*width*cs+math.sin(angle)*u*length;pz=z-side*width*sn+math.cos(angle)*u*length
+                            self.add('cube',(px,floor(px,pz,archive)+.03,pz),(.06,.05,length/steps*.7),edge,angle,glow=edge_glow,alpha=edge_alpha)
+                    continue
+                radius=h['r'];inner=h.get('inner',0.)
+                if not inner:
+                    self.add('warning_disc',(x,y,z),(radius,1.,radius),fill,glow=.37,alpha=fill_alpha)
+                elif abs(inner/radius-6./14.)<.06:
+                    self.add('warning_ring',(x,y,z),(radius,1.,radius),fill,glow=.37,alpha=fill_alpha)
+                if inner:
+                    # Annulus: fill a band between the safe centre and the outer edge.
+                    band=inner+(radius-inner)*progress
+                    self.add('flat_ring',(x,y+.03,z),(band/1.065,.12,band/1.065),fill,glow=.8,alpha=.7)
+                elif progress>.04:
                     r=radius*progress
-                    self.add('flat_ring',(x,y+.04,z),(r,.13,r),color,glow=.89,alpha=.82)
+                    self.add('flat_ring',(x,y+.03,z),(r/1.065,.12,r/1.065),fill,glow=.85,alpha=.75)
+                for boundary in ((radius,inner) if inner else (radius,)):
+                    count=max(16,min(72,int(math.tau*boundary/.95)))
+                    for i in range(count):
+                        a=math.tau*i/count
+                        px,pz=x+math.sin(a)*boundary,z+math.cos(a)*boundary
+                        self.add('cube',(px,floor(px,pz,archive)+.03,pz),(boundary*math.pi/count*.72,.05,.06),edge,a,
+                                 glow=edge_glow,alpha=edge_alpha)
         self.ctx.enable(moderngl.BLEND)
         self.ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
         self.scene.depth_mask=False
@@ -834,9 +1063,19 @@ class Renderer:
         if getattr(camera,'portrait',False):
             eye=camera.eye
             candidates.append((eye[0]+.72,eye[1]+.63,eye[2]-.38,5.1,(.94,.87,.79)))
-        for x,z in [(-5,3),(5,6),(-6,20),(7,30),(-20,21)]:candidates.append((x,height(x,z)+3.8,z,9.,(1.,.53,.20)))
+        for x,y,z in self._haven_lamps:candidates.append((x,y+3.8,z,9.,(1.,.53,.20)))
+        tx,ty,tz=self._tower_pos
+        candidates.append((tx,ty+8.75,tz,19.,(1.,.64,.26)))
+        for lx,ly,lz in self._route_lamps:
+            if near(lx,lz,65):candidates.append((lx,ly+1.7,lz,8.5,(1.,.56,.22)))
+        grove_restored='grove' in snapshot['quest']['seals']
+        for gx,gy,gz,is_grove in self._gate_lamps:
+            if near(gx,gz,65):
+                col=(.40,.92,.72) if (is_grove and grove_restored) else ((.68,.32,.92) if is_grove else (1.,.55,.20))
+                candidates.append((gx,gy+3.65,gz,9.,col))
         for lm in LANDMARKS:
-            candidates.append((lm['x'],height(lm['x'],lm['z'])+2.7,lm['z'],12.,(.55,.28,.85) if lm['id'] not in snapshot['quest']['seals'] and lm['kind']!='village' else (1.,.70,.30)))
+            ly=self._landmark_y[lm['id']]
+            candidates.append((lm['x'],ly+2.7,lm['z'],12.,(.55,.28,.85) if lm['id'] not in snapshot['quest']['seals'] and lm['kind']!='village' else (1.,.70,.30)))
         archive=snapshot['archive']
         for bell in ARCHIVE_BELLS:
             x,z=bell['x'],bell['z']
@@ -858,13 +1097,35 @@ class Renderer:
         lights=candidates[:6];self.prog['local_lights'].write(np.array([l[:4] for l in lights],dtype='f4').tobytes());self.prog['light_colors'].write(np.array([l[4] for l in lights],dtype='f4').tobytes())
         self.prog['camera_vp'].write(camera.vp.T.astype('f4').tobytes())
         self.prog['vp'].write(camera.vp.T.astype('f4').tobytes());self.prog['eye'].value=tuple(camera.eye);self.prog['clock']=t;self.prog['instanced']=False
-        for x,z in [(-5,3),(5,6),(-6,20),(7,30),(-20,21)]:
+        for x,y,z in self._haven_lamps:
             if near(x,z):
-                y=height(x,z);self.add('sphere',(x,y+3.8,z),(.23,.35,.23),(1.,.60,.19),glow=1)
+                self.add('sphere',(x,y+3.8,z),(.23,.35,.23),(1.,.60,.19),glow=1)
+        if near(tx,tz,240):
+            pulse=.95+.07*math.sin(t*2.4)
+            self.add('sphere',(tx,ty+8.75,tz),(.52*pulse,.56*pulse,.52*pulse),(1.,.76,.34),glow=1)
+        for lx,ly,lz in self._route_lamps:
+            if near(lx,lz,160):
+                self.add('sphere',(lx,ly+1.70,lz),(.20,.21,.20),(1.,.64,.22),glow=1)
+        for gx,gy,gz,is_grove in self._gate_lamps:
+            if near(gx,gz,140):
+                sway=.08*math.sin(t*1.9+gx)
+                col=(.46,.95,.76) if (is_grove and grove_restored) else ((.74,.38,.96) if is_grove else (1.,.62,.24))
+                self.add('paper_lantern',(gx,gy+3.62,gz),(.26,.34,.26),col,glow=.95,roll=sway)
+        if near(*GROVE_CENTER,125):
+            rcol=(.48,.95,.70) if grove_restored else (.72,.34,.92)
+            for rx,ry,rz,ra,tall in self._grove_runes:
+                self.add('sphere',(rx-math.sin(ra)*.48,ry+tall*.58+.08*math.sin(t*2.2+rx),rz-math.cos(ra)*.48),
+                         (.12,.26,.12),rcol,ra,glow=.92)
+            # Gentle drifting spirit motes inside the Whispering Grove glade.
+            gx,gz=GROVE_CENTER
+            for i in range(12):
+                a=t*.16+i*2.399;rad=5.5+10.5*((i*37%11)/11.)
+                mx,mz=gx+math.cos(a)*rad,gz+math.sin(a)*rad
+                self.add('sphere',(mx,height(mx,mz)+1.2+math.sin(t*1.4+i)*.65,mz),(.055,.055,.055),rcol,glow=.85)
         for lm in LANDMARKS:
             x,z=lm['x'],lm['z']
             if not near(x,z,190):continue
-            y=height(x,z);col=ELEMENTS[lm['nation']]['accent'];active=lm['id'] in snapshot['quest']['seals'] or lm['kind'] in ('temple','village') or (lm['id']=='rift' and snapshot['quest']['finished'])
+            y=self._landmark_y[lm['id']];col=ELEMENTS[lm['nation']]['accent'];active=lm['id'] in snapshot['quest']['seals'] or lm['kind'] in ('temple','village') or (lm['id']=='rift' and snapshot['quest']['finished'])
             if lm['kind']=='village':
                 self.add('water_pool',(x,y+.15,z),(2.5,.15,2.5),(.30,.57,.61),glow=-2)
                 self.add('ring',(x,y+1.8,z),(1.2,1.2,1.2),(.82,.77,.48),t*.15,.4)
@@ -920,12 +1181,15 @@ class Renderer:
         if near(ARCHIVE['x'],ARCHIVE['z']):
             self.archive_props(archive,t)
             self.add('archive_water',(0,0,0),(1,1,1),(.21,.60,.56),glow=-2)
-        keeper_warning=None
+        dangers=[]
         for e in snapshot['enemies']:
             if e['hp']<=0 or not near(e['x'],e['z']):continue
+            if e['state']=='windup':dangers.append(e)
             if e['id']==KEEPER_ID:
                 self.archive_keeper(e,t)
-                if e['state']=='windup':keeper_warning=e
+                continue
+            if e['id']==GUARDIAN_ID:
+                self.grove_guardian(e,t)
                 continue
             x,z=e['x'],e['z'];y=standing_height(x,z,height(x,z));boss=e['kind'] in ('boss','final');s=2.2 if boss else (1.2 if e['kind']=='brute' else .8)
             wind=e['state']=='windup';charge=max(0.,1-e['timer']/windup_duration(e)) if wind else 0
@@ -933,13 +1197,7 @@ class Renderer:
             y-=charge*.20*s
             spirits.draw(self,e,x,y,z,s,t,charge,boss or near(x,z,48))
             if e['state']=='windup':
-                if boss and e['phase']==2:
-                    self.nova_warning(e, charge)
-                for hazard in e.get('hazards',[]):
-                    self.add('flat_ring',(hazard['x'],height(hazard['x'],hazard['z'])+.13,hazard['z']),(hazard['r'],.15,hazard['r']),(.94,.38,.63),glow=1)
-                r=impact_radius(e)
-                self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.12,e['attack_z']),(r,.1,r),(.98,.26,.32),glow=1)
-                self.add('flat_ring',(e['attack_x'],height(e['attack_x'],e['attack_z'])+.13,e['attack_z']),(r*max(.05,charge),.1,r*max(.05,charge)),(1,.65,.41),glow=1)
+                self.threat_marker(e,x,y+s*2.75+float_y,z,t,s)
         element_fx.projectiles(self,snapshot['projectiles'],t)
         valley.animate(self,viewer,t,near,dusk)
         self.add('river',(0,0,0),(1,1,1),(.15,.62,.66),glow=-2)
@@ -968,8 +1226,7 @@ class Renderer:
         self.reflection_color.use(6);self.reflection_depth.use(7);self.prog['reflections']=self.preset['reflections']
         for kind,items in water_batches.items():self.batches[kind].extend(items)
         self.flush();self.prog['reflections']=False
-        if keeper_warning:
-            self.archive_warnings(keeper_warning['hazards'],1.-keeper_warning['timer']/keeper_warning['windup'])
+        self.danger_pass(dangers,viewer,t)
         if not getattr(camera,'hide_viewer',False):self.flight_details(snapshot,viewer_id,t,near)
         # A nearby pickup must never obscure a speaking character or a close-up.
         if not getattr(camera,'portrait',False):
@@ -1012,6 +1269,8 @@ class Renderer:
 
     def draw_ui(self,ui):
         ctx=self.ctx
+        if ui.get_size()!=self.texture.size:
+            self.texture.release();self.texture=ctx.texture(ui.get_size(),4);self.texture.filter=(moderngl.LINEAR,moderngl.LINEAR)
         ctx.disable(moderngl.DEPTH_TEST);ctx.enable(moderngl.BLEND);ctx.blend_func=moderngl.SRC_ALPHA,moderngl.ONE_MINUS_SRC_ALPHA
         self.texture.write(self.ui_bytes(ui));self.texture.use();self.uip['tex']=0;self.uivao.render(moderngl.TRIANGLE_STRIP);ctx.disable(moderngl.BLEND)
         ctx.screen.use()

@@ -18,6 +18,10 @@ python main.py
 
 Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Press F11 for fullscreen. Click the graphics setting to cycle through Hoog, Middel, Laag, Zeer laag and Ultra. Fullscreen follows the desktop resolution and fills the display. Hoog renders the 3D world at native resolution, and Ultra renders it at 150% before downsampling. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (ultra, high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
 
+## Versie 1.11.1
+
+Haven heeft een vernieuwd dorpsplein, een lantaarntoren en een verlicht pad naar het Fluisterbos. De boswachter heeft meerdere gevechtsfasen en toont waar zijn aanvallen landen. Onder **Instellingen** kun je de vensterresolutie en schermtrilling aanpassen. Multiplayer gebruikt kleinere updates en voorspelt lokaal je eigen loopbewegingen. Gebruik in een kamer op alle apparaten versie 1.11.1.
+
 ## De watertuinen · 1.11.0
 
 Kies **De watertuinen** in het hoofdmenu. Praat met Nima via **E**, volg de stroom naar de vier bloemen en zoek de bron achter de waterval. **Esc → De watertuinen** toont de stand van de sluizen. Via **Volg op het kompas** ga je naar de volgende stap. Iedere reiziger heeft in coöp eigen sluizen. Na het herstel van het waterrad opent Mees zijn marktkramen.
@@ -129,7 +133,7 @@ The desktop movement and horizontal orbit follow Roblox Classic. This game uses 
 
 **Combat tip:** attacks aim along the camera heading. Hold right mouse to turn toward a spirit, fire from a distance, and dodge out of the glowing ground circles before they resolve. Half-health guardians add secondary hazards. Blocking and elemental wards mitigate damage; falling returns you to Haven without losing progress.
 
-Focus keeps a spirit in view while you strafe. Turning the camera with the arrows or right-dragging releases focus. Dodge inside an attack's marked area in its last 0.23 seconds to open a 2.7-second counter window. Your next heavy art is ready immediately, costs no energy and deals 65% extra damage. This works for all four elements and the Bellkeeper's shaped attacks.
+Focus keeps a spirit in view while you strafe. Turning the camera with the arrows or right-dragging releases focus. Dodge inside an attack's marked area in its last 0.32 seconds (when the danger zone flashes white) to open a 2.7-second counter window. Your next heavy art is ready immediately, costs no energy and deals 65% extra damage — and staggers the Whispering Grove guardian out of its windup. This works for all four elements and shaped boss attacks.
 
 ## Four arts
 

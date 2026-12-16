@@ -2,7 +2,7 @@
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 TITLE = 'AVATAR · Spirits of the Four Nations'
-VERSION = '1.11.0'
+VERSION = '1.11.1'
 WORLD_LIMIT = 205
 TICK_RATE = 30
 PORT = 47652

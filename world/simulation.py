@@ -3,16 +3,20 @@ import math, random, time, copy
 from config import WORLD_LIMIT, ELEMENTS, HAIRCUTS, ROBE_STYLES
 from player.progression import award, max_hp, BRANCHES, ELEMENT_BRANCHES, validate_profile
 from player.animation import DURATIONS, RELEASE
-from world import elements, gardens, pursuit, beacon, crossing, flight, lanterns, tidesong, starfall
+from world import grove, elements, gardens, pursuit, beacon, crossing, flight, lanterns, tidesong, starfall
 from world.moonwake import Moonwake
 from world.rewards import ITEM_LIMIT, POINT_LIMIT, give_item
-from world.combat import (DIFFICULTIES, LIGHT_BUFFER_SECONDS, NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS,
+from world.combat import (DIFFICULTIES, DODGE, DODGE_BUFFER_SECONDS, BURN_SECONDS, LIGHT_BUFFER_SECONDS, NOVA_INNER_RADIUS, NOVA_OUTER_RADIUS,
                           combo_stage, impact_radius, imminent_hit, windup_duration)
 from world.archive import Archive, KEEPER_ID, can_wear_mantle
 from world.terrain import height, floor_height, blocked, STEP_HEIGHT, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE_ENTRY, archive_distance, LORE, collectible_available
 
 def distance(a,b):return math.hypot(a['x']-b['x'],a['z']-b['z'])
 def clamp(v,a,b):return max(a,min(b,v))
+
+# Tougher spirits are worth more: a brute takes ~2.4x the hits of a wisp.
+SPIRIT_XP={'wisp':40,'wing':45,'stalker':55,'brute':80}
+FIRST_BRIEFING_XP=60
 
 class Simulation:
     def __init__(self, saved=None, difficulty='normal'):
@@ -36,7 +40,10 @@ class Simulation:
             self.spawn_enemy(f'spirit{i}',x,z,['wisp','stalker','wing','brute'][i%4])
         for lid in ['grove','frost','ember','rift']:
             p=next(l for l in LANDMARKS if l['id']==lid)
-            self.spawn_enemy(lid,p['x'],p['z']-7,'boss' if lid!='rift' else 'final')
+            # The Grove guardian waits in front of its shrine, facing the path from Haven.
+            x,z=(p['x']+9.5,p['z']-1.5) if lid==grove.GUARDIAN_ID else (p['x'],p['z']-7)
+            self.spawn_enemy(lid,x,z,'boss' if lid!='rift' else 'final')
+        grove.prepare(self.enemies[grove.GUARDIAN_ID])
         if saved:
             self.quest.update(saved.get('quest',{}));self.opened=saved.get('opened',[])
             for eid,e in self.enemies.items():
@@ -80,6 +87,8 @@ class Simulation:
                                  stride=0., footfalls=0, resonance=0)
         flight.clear(self.players[pid])
         self.players[pid]['light_queued']=False
+        self.players[pid]['dodge_queued']=False
+        self.players[pid]['input_seq']=0
         self.players[pid]['counter']=0.
         self.players[pid]['ferry_focus']=crossing.stage(p) not in ('sena','done')
         self.players[pid]['tide_focus']=tidesong.active(p) and not self.players[pid]['ferry_focus']
@@ -126,6 +135,27 @@ class Simulation:
 
     def tell(self,p,text):p['message']=text;p['message_time']=5.
 
+    @staticmethod
+    def is_down(p):
+        return p['hp']<=0
+
+    def heal(self,p,amount):
+        """Restore health to an active character and return how much was restored.
+
+        Healing never revives: a downed character (hp 0) only returns through
+        respawn(), after the down timer, at a checkpoint. Solo and the room
+        server share this rule because both run this simulation.
+        """
+        if self.is_down(p) or amount<=0:return 0.
+        before=p['hp']
+        p['hp']=min(float(max_hp(p['character'])),p['hp']+amount)
+        return p['hp']-before
+
+    def respawn(self,p):
+        """Bring a downed character back at its checkpoint with full health."""
+        self.archive.respawn(self,p)
+        p['down']=0.
+
     def command(self,pid,cmd):
         p=self.players.get(pid)
         if not p or not isinstance(cmd,dict):return
@@ -152,7 +182,9 @@ class Simulation:
                 vals=[float(cmd.get(k,0)) for k in ['mx','mz','yaw']]
                 if not all(math.isfinite(v) for v in vals):return
                 self.inputs[pid]={'mx':clamp(vals[0],-1,1),'mz':clamp(vals[1],-1,1),'yaw':vals[2]%(2*math.pi),'block':bool(cmd.get('block')), 'sprint':cmd.get('sprint') is True}
-            except (ValueError,TypeError):return
+            except (ValueError,TypeError,OverflowError):return
+            seq=cmd.get('seq')
+            if type(seq) is int and 0<=seq<2**31:p['input_seq']=seq
         elif p.get('ferry_trip'):return
         elif kind == 'share_pin':
             point = cmd.get('point')
@@ -189,11 +221,10 @@ class Simulation:
         elif kind=='tonic':
             character=p['character']
             missing=max_hp(character)-p['hp']
-            if character['inventory']['tonic']>0 and p['hp']>0 and missing>0:
-                restored=min(65,missing)
+            if character['inventory']['tonic']>0 and not self.is_down(p) and missing>0:
                 character['inventory']['tonic']-=1
-                p['hp']+=restored
-                self.emit('heal',x=p['x'],z=p['z'],element='water',value=restored)
+                restored=self.heal(p,65)
+                self.emit('heal',x=p['x'],z=p['z'],element='water',value=int(restored),player=pid)
         elif kind=='skill':
             b=cmd.get('branch');c=p['character']
             if p['hp'] > 0 and b in BRANCHES and c['points'] > 0 and c['skills'][b] < 3:
@@ -296,16 +327,20 @@ class Simulation:
         if cd[kind]>0:
             if kind=='light' and p['action']=='light' and cd[kind]<=LIGHT_BUFFER_SECONDS:
                 p['light_queued']=True
+            elif kind=='dodge' and cd[kind]<=DODGE_BUFFER_SECONDS:
+                # A dodge pressed just before it is ready still happens, on the first ready tick.
+                p['dodge_queued']=True
             return
-        costs={'light':0,'heavy':22,'ability':25,'ultimate':45,'dodge':18}
+        costs={'light':0,'heavy':22,'ability':25,'ultimate':45,'dodge':15}
         counter=kind=='heavy' and p['counter']>0.
         cost=0 if counter else costs[kind]
         if p['energy']<cost:self.tell(p,'Wacht tot je genoeg energie hebt.');return
         if kind=='ultimate' and c['skills']['offense']<2:
             self.tell(p,'Leer eerst de tweede vaardigheid van de tak Aanval.');return
         p['light_queued']=False
+        if kind=='dodge':p['dodge_queued']=False
         p['energy']-=cost
-        cd[kind]={'light':.34 if el=='fire' else .48,'heavy':2.4,'ability':7.,'ultimate':13.,'dodge':1.0}[kind]*(1-c['skills']['mobility']*.08)
+        cd[kind]={'light':.34 if el=='fire' else .48,'heavy':2.4,'ability':7.,'ultimate':13.,'dodge':DODGE[el]['cooldown']}[kind]*(1-c['skills']['mobility']*.08)
         p['action']=kind;p['anim']=DURATIONS[kind];p['anim_length']=DURATIONS[kind];p['action_serial']+=1
         if kind!='dodge':p['yaw']=self.inputs.get(p['id'],{}).get('yaw',p['yaw'])
         dx,dz=math.sin(p['yaw']),math.cos(p['yaw'])
@@ -319,7 +354,9 @@ class Simulation:
                 p['counter']=2.7
                 cd['heavy']=0.
                 self.emit('perfect_dodge',player=p['id'],x=p['x'],z=p['z'],element=el)
-            p['dash']=.23;p['invuln']=.4;self.emit('dash',x=p['x'],z=p['z'],element=el,yaw=p['yaw']);return
+            p['dash']=DODGE[el]['dash'];p['invuln']=.4
+            if el=='earth':p['shield']=max(p['shield'],.5)
+            self.emit('dash',x=p['x'],z=p['z'],element=el,yaw=p['yaw']);return
         if counter:
             dmg*=1.65
             p['counter']=0.
@@ -344,11 +381,12 @@ class Simulation:
             self.emit('cast',x=p['x']+dx,z=p['z']+dz,element=el,yaw=yaw,combo=p['combo'])
         elif kind=='heavy':
             if el=='water':
-                self.projectiles.append({'id':self.seq+1,'owner':p['id'],'x':p['x']+dx,'z':p['z']+dz,'y':p['y']+2.1,'dx':dx,'dz':dz,'life':1.8,'speed':30,'damage':dmg*2.7,'element':el,'pierce':True,'hit':[]})
+                self.projectiles.append({'id':self.seq+1,'owner':p['id'],'x':p['x']+dx,'z':p['z']+dz,'y':p['y']+2.1,'dx':dx,'dz':dz,'life':1.8,'speed':30,'damage':dmg*2.7,'element':el,'pierce':True,'hit':[],'stagger':'counter' if counter else False})
                 self.emit('nova',x=p['x'],z=p['z'],element=el,radius=3.,art='lance',yaw=yaw)
             else:
                 radius=9 if el=='air' else 7.5
-                self.area(p,p['x']+dx*2,p['z']+dz*2,radius,dmg*2.3,el,cone=el=='fire',art='heavy')
+                self.area(p,p['x']+dx*2,p['z']+dz*2,radius,dmg*2.3,el,cone=el=='fire',art='heavy',
+                          stagger='counter' if counter else ('earth' if el=='earth' else False))
                 if el == 'earth':
                     elements.shatter(self, p)
                 else:
@@ -362,36 +400,51 @@ class Simulation:
             else:
                 elements.add_field(self, p, yaw, 3.2 if el == 'earth' else 0., dmg)
                 p['shield']=6 if el=='earth' else 4
-                if el=='water':p['hp']=min(max_hp(c),p['hp']+22)
+                if el=='water':self.heal(p,22)
                 self.emit('nova',x=p['x'],z=p['z'],element=el,radius=4.,art='ability',player=p['id'])
         elif kind=='ultimate':
-            self.area(p,p['x']+dx*5,p['z']+dz*5,13,dmg*5.5,el,art='ultimate')
+            self.area(p,p['x']+dx*5,p['z']+dz*5,13,dmg*5.5,el,art='ultimate',stagger='earth' if el=='earth' else False)
             if el=='water':
+                # Healing rain mends active allies; downed allies still respawn normally.
                 for ally in self.players.values():
-                    if ally['hp']>0 and not ally.get('moon_flying') and distance(p,ally)<18:ally['hp']=min(max_hp(ally['character']),ally['hp']+50)
+                    if ally.get('moon_flying') or distance(p,ally)>=18:
+                        continue
+                    restored=self.heal(ally,50)
+                    if restored>0 and ally is not p:
+                        self.emit('heal',x=ally['x'],z=ally['z'],element='water',value=int(restored),player=ally['id'])
 
-    def area(self,p,x,z,radius,damage,element,cone=False,art=None):
+    def area(self,p,x,z,radius,damage,element,cone=False,art=None,stagger=False):
         self.emit('nova',x=x,z=z,element=element,radius=radius,art=art or ('ultimate' if radius>=13 else 'heavy'),yaw=p['yaw'],
                   cx=p['x'],cz=p['z'])
+        struck=0
         for e in self.enemies.values():
             if e['hp']<=0 or math.hypot(e['x']-x,e['z']-z)>radius:continue
             if e['id']=='rift' and len(self.quest['seals'])<3:continue
             if cone and (e['x']-p['x'])*math.sin(p['yaw'])+(e['z']-p['z'])*math.cos(p['yaw']) < -1:continue
-            self.hurt_enemy(e,damage,p,element)
-            if element == 'air' and art != 'heavy' and e['kind'] not in ('boss','final'):
-                # Check the whole push so the spirit cannot skip through a trunk or wall.
-                d = max(1., distance(p,e))
-                dx, dz = (e['x']-p['x'])*.5/d, (e['z']-p['z'])*.5/d
-                for _ in range(6):
-                    nx, nz = e['x']+dx, e['z']+dz
-                    if blocked(nx,nz,.65) or self.wall_at(nx,nz):
-                        break
-                    e.update(x=nx, z=nz)
+            struck+=1
+            self.hurt_enemy(e,damage,p,element,stagger=stagger,burn=element=='fire' and art=='heavy')
+            if element=='air' and art!='heavy' and e['kind'] not in ('boss','final'):
+                d=max(1,distance(p,e))
+                dx,dz=(e['x']-p['x'])/d,(e['z']-p['z'])/d
+                for _ in range(3):
+                    nx,nz=e['x']+dx,e['z']+dz
+                    if blocked(nx,nz):break
+                    e['x'],e['z']=nx,nz
+                e['y']=height(e['x'],e['z'])
+        if not struck and self.in_combat(x,z):
+            self.emit('whiff',x=x,z=z,element=element,player=p['id'],radius=radius)
 
-    def hurt_enemy(self,e,damage,p,element,finisher=False):
+    def in_combat(self,x,z,reach=30.):
+        return any(e['hp']>0 and math.hypot(e['x']-x,e['z']-z)<reach for e in self.enemies.values()
+                   if e['id']!='rift' or len(self.quest['seals'])>=3)
+
+    def hurt_enemy(self,e,damage,p,element,finisher=False,stagger=False,burn=False):
         if e['hp']<=0:return
         if e['id']==KEEPER_ID:
             damage=self.archive.damage(self,e,damage)
+            if damage<=0:return
+        elif e['id']==grove.GUARDIAN_ID:
+            damage=grove.damage_taken(self,e,damage)
             if damage<=0:return
         damage=min(e['hp'],damage) if e['id']==KEEPER_ID else damage
         e['hp']=max(0,e['hp']-damage);e['flash']=.16
@@ -402,7 +455,11 @@ class Simulation:
         if finisher:
             p['resonance'] = min(3, p['resonance'] + 1)
             p['energy'] = min(100., p['energy'] + 8)
-        self.emit('hit',x=e['x'],z=e['z'],element=element,value=int(damage),finisher=finisher,player=p['id'])
+        self.emit('hit',x=e['x'],z=e['z'],element=element,value=int(damage),finisher=finisher,enemy=e['id'],player=p['id'])
+        if e['hp']>0:
+            if burn or (finisher and element=='fire'):
+                e.update(burn=BURN_SECONDS,burn_dps=max(2.,damage*.10),burn_owner=p['id'],burn_clock=0.)
+            if stagger:self.stagger(e,stagger)
         if e['hp']==0:
             self.emit('defeat',x=e['x'],z=e['z'],element=element)
             if e['id']==KEEPER_ID:
@@ -411,13 +468,27 @@ class Simulation:
             boss=e['kind'] in ('boss','final')
             for ally in self.players.values():
                 if distance(ally,e)<70:
-                    self.xp(ally,240 if boss else 45)
+                    self.xp(ally,240 if boss else SPIRIT_XP.get(e['kind'],45))
                     give_item(ally['character'],'essence',4 if boss else 1)
             if boss and e['id']!='rift':
                 self.tell(p,'De wachter is vrij. Ga naar het heiligdom en gebruik de interactietoets.')
             if e['id']=='rift':
                 self.free_nahl(p)
             if not boss:self.motes.append({'x':e['x'],'z':e['z'],'ttl':120.})
+            if e['id']==grove.GUARDIAN_ID:
+                self.emit('banner',x=e['x'],z=e['z'],title='De hoeder is vrij',
+                          subtitle='Loop naar het heiligdom en druk op E')
+
+    def stagger(self,e,source='earth'):
+        """Interrupt a windup: earth arts and counterstrikes knock spirits off balance.
+
+        Guardians only yield to a counterstrike after a perfect dodge.
+        """
+        if e['id']==grove.GUARDIAN_ID:return source=='counter' and grove.stagger(self,e)
+        if e['id']==KEEPER_ID or e['kind'] in ('boss','final') or e['state']!='windup':return False
+        e.update(state='recover',timer=1.1,hazards=[])
+        self.emit('stagger',x=e['x'],z=e['z'],enemy=e['id'],element='shadow')
+        return True
 
     def free_nahl(self,p,through_song=False):
         if self.quest['finished']:return
@@ -443,10 +514,15 @@ class Simulation:
                     self.emit('wall_block', x=field['x'], z=field['z'], element='earth', player=p['id'])
                     return
         damage *= self.challenge.damage
+        raw=damage
         if p['block']:
             damage*=.22;p['energy']=max(0,p['energy']-12)
         if p['shield']>0:damage*=.28
         damage*=1-p['character']['skills']['defense']*.07
+        if p['block'] or p['shield']>0:
+            # Guard feedback in the defender's own element: stone, water, flame or wind.
+            self.emit('block',x=p['x'],z=p['z'],element=p['character']['element'],player=p['id'],
+                      value=int(raw-damage),ward=p['shield']>0 and not p['block'])
         p['hp']=max(0,p['hp']-damage);p['invuln']=.35;p['hit_react']=.25
         self.emit('hurt',x=p['x'],z=p['z'],element='shadow',value=int(damage),player=p['id'])
         if p['hp']==0:
@@ -481,6 +557,10 @@ class Simulation:
             if distance(p,npc)<4.5:
                 if npc['id']=='sena':
                     self.quest['started']=True
+                    milestones=c.setdefault('milestones',[])
+                    if 'reijer' not in milestones:
+                        # The first briefing is a real step forward, not a silent conversation.
+                        milestones.append('reijer');self.xp(p,FIRST_BRIEFING_XP)
                     text=(self.archive.briefing(self,p) if self.quest['finished'] else 'Vroeger wachtte Nahl tot de laatste mens was uitgepraat. Toen het verdriet hem te veel werd, sloot hij het op in een kruik. Hoor je dat bonzen bij het bos? Daar zit de eerste scherf. Volg de echo’s naar het bos, Mirrorwater en Cinder Gate.')
                     self.emit('dialogue',player=p['id'],speaker='sena',name=npc['name'],text=text)
                 elif npc['id']=='taro':
@@ -563,12 +643,16 @@ class Simulation:
                 p['light_queued']=False
                 p.pop('star_until', None)
                 p['down']=max(0.,p['down']-dt)
-                if p['down']<=0:self.archive.respawn(self,p)
+                if p['down']<=0:self.respawn(p)
                 continue
             if p['light_queued'] and p['cooldowns']['light']==0:
                 p['light_queued']=False
                 if not p['gliding'] and not p.get('ferry_trip'):
                     self.attack(p,'light')
+            if p.get('dodge_queued') and p['cooldowns']['dodge']==0:
+                p['dodge_queued']=False
+                if not p['gliding'] and not p.get('ferry_trip'):
+                    self.attack(p,'dodge')
             inp=self.inputs.get(p['id'],{})
             if not crossing.ride(p,dt) and not flight.glide_motion(self,p,inp,dt):
                 self.walk(p,inp,dt)
@@ -612,6 +696,12 @@ class Simulation:
             if e['id']==KEEPER_ID:
                 self.archive.update(self,e,dt)
                 continue
+            if e.get('burn',0)>0:
+                self.tick_burn(e,dt)
+                if e['hp']<=0:continue
+            if e['id']==grove.GUARDIAN_ID:
+                grove.update(self,e,dt)
+                continue
             if e['id']=='rift' and len(self.quest['seals'])<3:continue
             e['flash']=max(0,e['flash']-dt);e['slow']=max(0,e['slow']-dt);e['timer']-=dt
             targets=[p for p in self.players.values() if p['hp']>0 and not p.get('moon_flying')]
@@ -647,6 +737,7 @@ class Simulation:
                     self.routes.pop(e['id'],None)
                     e['timer'] = e['windup'] = windup_duration(e, self.challenge.warning)
                     e['attack_x']=target['x'];e['attack_z']=target['z'];e['hazards']=[]
+                    self.emit('windup',x=e['x'],z=e['z'],enemy=e['id'],duration=e['timer'],boss=boss)
                     if boss and e['phase']==2:
                         for j in range(3 if e['id']!='rift' else 5):
                             a=j*math.tau/(3 if e['id']!='rift' else 5)+self.time
@@ -660,6 +751,23 @@ class Simulation:
         for m in self.motes:m['ttl']-=dt
         self.motes=[m for m in self.motes if m['ttl']>0]
 
+    def tick_burn(self,e,dt):
+        e['burn']=max(0.,e['burn']-dt)
+        e['burn_clock']=e.get('burn_clock',0.)+dt
+        # Two ticks per second, the first half a second after the hit.
+        if e['burn_clock']>=.5:
+            e['burn_clock']-=.5
+            owner=self.players.get(e.get('burn_owner'))
+            amount=e.get('burn_dps',2.)*.5
+            if e['id']==grove.GUARDIAN_ID and e['state']=='phase_change':return
+            e['hp']=max(0,e['hp']-amount);e['flash']=max(e['flash'],.08)
+            self.emit('hit',x=e['x'],z=e['z'],element='fire',value=max(1,int(amount)),burn=True,enemy=e['id'],
+                      player=owner['id'] if owner else None)
+            if e['hp']==0:
+                e['hp']=1.
+                if owner:self.hurt_enemy(e,1.,owner,'fire')
+                else:e['hp']=0;e['respawn']=90.
+
     def update_projectiles(self,dt):
         remaining=[]
         for s in self.projectiles:
@@ -672,10 +780,12 @@ class Simulation:
                     if e['hp']<=0 or e['id'] in s['hit'] or (e['id']=='rift' and len(self.quest['seals'])<3):continue
                     if distance(s,e)<(2.7 if e['kind'] in ('boss','final') else 1.25):
                         damage = elements.projectile_damage(self, s, e, owner)
-                        self.hurt_enemy(e, damage, owner, s['element'], finisher=s.get('finisher',False))
+                        self.hurt_enemy(e, damage, owner, s['element'], finisher=s.get('finisher',False),stagger=s.get('stagger',False))
                         s['hit'].append(e['id'])
                         if not s['pierce']:s['life']=0;break
             if s['life']>0:remaining.append(s)
+            elif not s['hit'] and self.in_combat(s['x'],s['z']):
+                self.emit('whiff',x=s['x'],z=s['z'],element=s['element'],player=s['owner'],radius=1.)
         self.projectiles=remaining
 
     @staticmethod

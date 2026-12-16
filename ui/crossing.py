@@ -71,8 +71,11 @@ def menu(ui, g):
     pygame.draw.line(s, GOLD, (78, 301), (383, 301))
     if g.profile:
         c = g.profile
-        ui.fitted(c['name'], 78, 321, 331, 26, CREAM, True)
-        ui.text(f"{ELEMENT_NAMES[c['element']].upper()}    /    LEVEL {c['level']}", 79, 361, 15, GOLD)
+        ui.element_icon(c['element'], 104, 351, 19, GOLD)
+        ui.fitted(c['name'], 139, 321, 256, 26, CREAM, True)
+        ui.text(f"{ELEMENT_NAMES[c['element']].upper()}    /    LEVEL {c['level']}", 139, 361, 15, GOLD)
+        from player.progression import needed
+        ui.bar(139,389,216,4,1 if c['level']==50 else c['xp']/needed(c['level']),GOLD)
     else:
         ui.text('Lantern Haven', 78, 326, 26, CREAM, True)
     primary(ui, (72, 428, 322, 55), 'Reis hervatten' if g.profile else 'Reis beginnen', 'play')
@@ -286,6 +289,7 @@ def hud_prompt(ui,g,p):
     pygame.draw.rect(ui.surface,(*INK,233),r,border_radius=4)
     pygame.draw.line(ui.surface,GOLD,(r.x,r.y+6),(r.x,r.bottom-6),2)
     ui.text(text,640,r.y+10,19,CREAM,center=True)
+    return True
 
 
 def character(ui,g,c,creating=False):

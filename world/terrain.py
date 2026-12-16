@@ -154,6 +154,66 @@ PROPS.extend(('maple',x,z,scale,x*.35) for x,z,scale in (
     (95,131,1.3), (96,144,1.5), (107,154,1.1), (135,156,1.3),
     (142,148,1.5), (146,135,1.3), (139,119,1.3), (99,114,1.2)))
 
+
+# ---------------------------------------------------------------- 1.9 landmarks
+# Haven gets a lantern tower you can see from the Grove, stone lanterns light the
+# road between them, and the Grove becomes a ring of ancient trees and standing
+# stones with an open side facing Haven. Positions are shared data so the
+# simulation (collision) and the renderer (meshes, lights) always agree.
+def _clear(x,z,room):
+    return all(math.hypot(x-px,z-pz)>room+.55*s for _,px,pz,s,_ in PROPS)
+
+
+def _route_lanterns():
+    grove=next(l for l in LANDMARKS if l['id']=='grove')
+    sx,sz=0.,12.;ex,ez=grove['x'],grove['z']
+    length=math.hypot(ex-sx,ez-sz);ux,uz=(ex-sx)/length,(ez-sz)/length
+    out=[]
+    for i,t in enumerate((.17,.27,.37,.47,.57,.67,.77,.86)):
+        for side in ((2.9,-2.9) if i%2 else (-2.9,2.9)):
+            x=sx+(ex-sx)*t-uz*side;z=sz+(ez-sz)*t+ux*side
+            if _clear(x,z,1.3):
+                out.append((round(x,2),round(z,2)));break
+    return tuple(out)
+
+
+ROUTE_LANTERNS=_route_lanterns()
+HAVEN_TOWER=(-17.5,36.5)
+HAVEN_WELL=(7.5,9.5)
+HAVEN_NORTH_GATE=(-2.5,-9.5,math.radians(-18))
+GROVE_CENTER=(-65.,48.)
+GROVE_APPROACH=math.atan2(0.-GROVE_CENTER[0],12.-GROVE_CENTER[1])
+GROVE_GATE=(-45.5,37.2,GROVE_APPROACH)
+
+
+def gate_posts(gate,span=3.1):
+    cx,cz,yaw=gate
+    cs,sn=math.cos(yaw),math.sin(yaw)
+    return ((cx-cs*span,cz+sn*span),(cx+cs*span,cz-sn*span))
+
+
+def _grove_ring(count,radius,wobble,gap,seed):
+    out=[]
+    for i in range(count):
+        a=i*math.tau/count+seed
+        if abs((a-GROVE_APPROACH+math.pi)%math.tau-math.pi)<gap:continue
+        r=radius+wobble*math.sin(i*1.7+seed)
+        x,z=GROVE_CENTER[0]+math.sin(a)*r,GROVE_CENTER[1]+math.cos(a)*r
+        if _clear(x,z,1.6):out.append((round(x,2),round(z,2),a))
+    return tuple(out)
+
+
+GROVE_TREES=tuple((x,z,2.05+.35*math.sin(i*2.3),a) for i,(x,z,a) in enumerate(_grove_ring(12,19.,2.2,.62,.21)))
+GROVE_STONES=_grove_ring(7,14.5,.8,1.25,.05)
+# (x, z, radius) solid footprints for the new pieces; gate roadways stay open.
+DECOR_COLLIDERS=(
+    tuple((x,z,.42) for x,z in ROUTE_LANTERNS)
+    +((*HAVEN_TOWER,1.75),(*HAVEN_WELL,1.05))
+    +tuple((px,pz,.48) for gate in (HAVEN_NORTH_GATE,GROVE_GATE) for px,pz in gate_posts(gate))
+    +tuple((x,z,.55*s) for x,z,s,_ in GROVE_TREES)
+    +tuple((x,z,.95) for x,z,_ in GROVE_STONES)
+)
+
 # Boulders are solid domes you can stand on, not invisible pillars.
 # The profile follows the rendered crag mesh: (distance from centre / footprint, height / scale).
 ROCK_FOOTPRINT=1.22
@@ -260,5 +320,9 @@ def blocked(x,z,r=.45,*,altitude=None,feet=None):
     for hx,hz in [(-12,15),(12,23),(-13,29)]:
         if abs(x-hx)<3+r and abs(z-hz)<2.7+r:
             if altitude is None or altitude<height(hx,hz)+5.1:
+                return True
+    for cx,cz,radius in DECOR_COLLIDERS:
+        if abs(x-cx)<radius+r and (x-cx)**2+(z-cz)**2<(radius+r)**2:
+            if altitude is None or altitude<height(cx,cz)+(9.5 if radius>1.5 else 4.):
                 return True
     return False
