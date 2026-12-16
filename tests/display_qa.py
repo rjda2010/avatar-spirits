@@ -19,10 +19,10 @@ with tempfile.TemporaryDirectory(prefix='spirits-display-qa-') as folder:
         try:
             g.profile = new_character('Wayfarer', 'fire')
             g.roster = [g.profile]
-            # 1. Main menu screenshot & check Play/Multiplayer/Chapters buttons exist.
+            # 1. Main menu screenshot & check entry points to the campaign.
             g.state = 'menu'; g.draw_frame(1/60); pygame.display.flip()
             actions = {a for _, a, ok in g.ui.buttons if ok}
-            assert {'play', 'multiplayer', 'character', 'settings', 'exit', 'ferry_start', 'beacon_start', 'lantern_start', 'moon_start'} <= actions, actions
+            assert {'play', 'multiplayer', 'character', 'settings', 'exit'} == actions, actions
             g.renderer.screenshot(out / '01-menu.png')
             # 2. Settings screen: verify shake + resolution buttons.
             g.action('settings'); g.draw_frame(1/60); pygame.display.flip()

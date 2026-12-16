@@ -1,13 +1,13 @@
-"""De Echokring. A self-contained solo trial using the normal combat simulation."""
+"""De Echokring. An isolated final duel fought with the campaign hero."""
 import math
 
-from player.progression import BRANCHES, new_character
+from player.progression import BRANCHES, max_hp, new_character
 from world import pursuit
+from world.flight import GLIDER
 from world.simulation import Simulation, distance
 from world.terrain import height
+from world.story import FINALE as CENTER
 
-
-CENTER = (-45., 166.)
 RADIUS = 12.
 POOL_RADIUS = 2.
 HOLD_TIME = 1.5
@@ -41,15 +41,27 @@ def _confine(actor):
 class EchoTrial(Simulation):
     boons = BOONS
 
-    def __init__(self, element, difficulty='normal'):
+    def __init__(self, element, difficulty='normal', *, character=None):
         super().__init__(difficulty=difficulty)
         self.enemies.clear()
         self.items.clear()
         self.element = element
-        profile = new_character('Echo', element)
-        profile.update(level=6, skills=dict.fromkeys(BRANCHES, 3))
-        profile['inventory']['tonic'] = 0
+        if character is None:
+            profile = new_character('Echo', element)
+            profile.update(level=6, skills=dict.fromkeys(BRANCHES, 3))
+        else:
+            # Keep earned skills and cosmetics. Traversal and supplies stay outside.
+            if element != character['element']:
+                raise ValueError('Gebruik het element van je personage.')
+            profile = dict(character, lore=[item for item in character['lore'] if item != GLIDER])
+        profile['inventory'] = dict(tonic=0, essence=0, relic=0)
         self.player = self.add_player('local', profile)
+        # Scale a little more slowly than the hero's attack and health so that
+        # levels still help. Heroes without the ultimate need smaller formations.
+        offense = profile['skills']['offense']
+        power = (13 + profile['level'] * 2) * (1 + offense * .18)
+        self.enemy_health = (power / 38.5) ** .88 * (.78 if offense < 2 else 1.)
+        self.enemy_damage = (max_hp(profile) / 189.) ** .8
         self.phase = 'intro'
         self.wave = 1
         self.kills = self.score = 0
@@ -95,6 +107,7 @@ class EchoTrial(Simulation):
         (dx, dz), formation = WAVES[self.wave - 1]
         self.pool = (CENTER[0] + dx, CENTER[1] + dz, 0.)
         for i, (kind, dx, dz, hp) in enumerate(formation):
+            hp = round(hp * self.enemy_health)
             eid = BOSS_ID if kind == 'boss' else f'echo_{self.wave}_{i}'
             self.spawn_enemy(eid, CENTER[0] + dx, CENTER[1] + dz, kind)
             enemy = self.enemies[eid]
@@ -167,7 +180,7 @@ class EchoTrial(Simulation):
 
     def damage_player(self, p, damage, source):
         resistance = .2 * self.taken.count(BOONS[2][0])
-        super().damage_player(p, damage * (1. - resistance), source)
+        super().damage_player(p, damage * self.enemy_damage * (1. - resistance), source)
 
     def walk(self, p, inp, dt):
         super().walk(p, inp, dt)

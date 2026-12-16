@@ -5,8 +5,9 @@ import pygame
 from functools import lru_cache
 from config import WORLD_LIMIT
 
-from ui.insignia import stamp
-from world import beacon, gardens, starfall
+from ui import campaign
+from ui.insignia import GOLD, stamp
+from world import beacon, gardens, starfall, story
 from world.flight import COURSES, has_glider
 from world.terrain import ATLAS_LANDMARKS, LANDMARKS, ARCHIVE, height
 
@@ -39,16 +40,22 @@ def draw_pin(surface, point):
     pygame.draw.polygon(surface, (13, 36, 40), flag, 1)
 
 
-def draw(ui, game, player, objective, selected, archive_started):
+def visible_landmarks(snapshot, character):
+    places = ATLAS_LANDMARKS if snapshot['archive']['started'] else LANDMARKS
+    progress = story.INDEX[story.current(snapshot,character)]
+    return tuple(place for place in places if place['id']=='haven' or story.INDEX[place['id']]<=progress)
+
+
+def draw(ui, game, player, objective, selected):
     placing = game.panel == 'place_pin'
     pin = game.map_pin(player)
     ui.title('De vier naties', 'Wereldatlas',
              'Kies een plek voor je kaartspeld.' if placing else 'Reis naar een ontdekte plek of markeer je eigen bestemming.')
-    if ui.atlas_terrain is None:
-        ui.atlas_terrain = terrain_relief(MAP_RECT.width)
-    ui.surface.blit(ui.atlas_terrain, MAP_RECT)
+    character = player['character']
+    landmarks = visible_landmarks(game.snapshot, character)
+    paper = terrain_relief(MAP_RECT.width,tuple(lm['id'] for lm in landmarks),story.unlocked(game.snapshot,character,'gardens'))
+    ui.surface.blit(paper, MAP_RECT)
     ui.text('N', MAP_RECT.x + 12, MAP_RECT.y + 9, 15, (245, 220, 162))
-    landmarks = ATLAS_LANDMARKS if archive_started else LANDMARKS
     for i, place in enumerate(landmarks):
         x, y = map_pixel(place['x'], place['z'])
         found = place['id']=='archive' or place['id'] in player['character']['discovered']
@@ -72,6 +79,8 @@ def draw(ui, game, player, objective, selected, archive_started):
             ('Soravallei','gardens','gardens',gardens.VALLEY),
             ('Sterrenwacht','starfall','stars',starfall.COURT),
             ('Mistbaken','beacon','bell',beacon.ORGAN)):
+        if not story.unlocked(game.snapshot,character,key):
+            continue
         x,y = map_pixel(*point)
         color = PIN_COLOR if key == 'gardens' else (245,209,135)
         pygame.draw.circle(ui.surface,(15,35,38),(x,y),13)
@@ -82,6 +91,8 @@ def draw(ui, game, player, objective, selected, archive_started):
 
     if has_glider(player['character']):
         for course in COURSES.values():
+            if not story.unlocked(game.snapshot,character,'sky:'+course.key):
+                continue
             x, y = map_pixel(*course.launch)
             pygame.draw.polygon(ui.surface, (128,228,218), [(x,y-5),(x+5,y+4),(x-5,y+4)])
     if objective.position is not None and selected != 'pin':
@@ -114,6 +125,17 @@ def draw(ui, game, player, objective, selected, archive_started):
         ui.button('Plaatsen en volgen', (608, 513, 255, 46), 'confirm_pin', accent=True)
         ui.button('Annuleren · Esc', (880, 513, 225, 46), 'panel:map')
         return
+    # Early in the journey the atlas contains just Haven and the next destination.
+    if len(landmarks)<=5:
+        chapter = story.current(game.snapshot, character)
+        y = 339 + len(landmarks)*23
+        ui.panel((600,y,591,124),225)
+        stamp(ui.surface,campaign.ICONS[chapter.split(':')[0]],(647,y+61),46,GOLD)
+        ui.text(campaign.chapter_label(chapter),694,y+13,13,GOLD)
+        ui.fitted(story.TITLES[chapter],693,y+34,304,23,serif=True)
+        ui.wrap(story.LEADS[chapter],694,y+73,474,16,leading=1.25)
+        if selected!='story':
+            ui.button('Volg het verhaal',(1008,y+18,166,38),'track:story',accent=True)
     ui.text('Mijn kaartspeld', 604, 597, 22, PIN_COLOR, serif=True)
     ui.button('Verplaatsen' if pin else 'Speld plaatsen', (600, 636, 183, 41), 'place_pin', accent=not pin)
     if pin is not None:
@@ -125,7 +147,10 @@ def draw(ui, game, player, objective, selected, archive_started):
     if game.client and pin:
         label = 'Stop delen' if player.get('shared_pin') else 'Deel met groep'
         ui.button(label, (797,707,205,39), 'share_pin', accent=True)
-    ui.button('Sky Trails', (600, 707, 183, 39), 'panel:sky')
+    if story.unlocked(game.snapshot,character,'sky'):
+        ui.button('Sky Trails', (600, 707, 183, 39), 'panel:sky')
+    else:
+        ui.button('Reisdagboek', (600, 707, 183, 39), 'panel:journal')
 
 
 @lru_cache(maxsize=1)
@@ -157,20 +182,25 @@ def terrain_samples():
     return pygame.surfarray.make_surface(pigment.clip(0,255).astype('uint8'))
 
 
-def terrain_relief(size):
+@lru_cache(maxsize=4)
+def terrain_relief(size, places, show_gardens, alpha=255):
     # The atlas and HUD share the height field, but each has its own raster.
     paper=pygame.transform.smoothscale(terrain_samples(),(size,size))
     def location(px,pz):
         return round((px/430.+.5)*size),round((pz/430.+.5)*size)
     for end in ATLAS_LANDMARKS[1:]:
+        if end['id'] not in places:
+            continue
         steps=19
         for index in range(1,steps,2):
             a,b=index/steps,(index+.57)/steps
             pygame.draw.line(paper,(159,146,102),location(end['x']*a,12+(end['z']-12)*a),
                              location(end['x']*b,12+(end['z']-12)*b))
-    for start,end in gardens.CHANNELS:
-        pygame.draw.line(paper,(111,191,209),location(*start),location(*end),2)
-    for bed,hue in zip(gardens.BEDS,gardens.HUES):
-        pygame.draw.circle(paper,tuple(int(v*255) for v in hue),location(*bed),3)
+    if show_gardens:
+        for start,end in gardens.CHANNELS:
+            pygame.draw.line(paper,(111,191,209),location(*start),location(*end),2)
+        for bed,hue in zip(gardens.BEDS,gardens.HUES):
+            pygame.draw.circle(paper,tuple(int(v*255) for v in hue),location(*bed),3)
     pygame.draw.rect(paper,(177,175,139),(0,0,size,size),1)
+    paper.set_alpha(alpha)
     return paper

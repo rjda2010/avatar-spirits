@@ -18,9 +18,23 @@ python main.py
 
 Windows users can also double-click **Launch Spirits.bat**. Use a graphics driver supporting **OpenGL 3.3**; a desktop session is necessary. A 1280×800 game window opens. Press F11 for fullscreen. Click the graphics setting to cycle through Hoog, Middel, Laag, Zeer laag and Ultra. Fullscreen follows the desktop resolution and fills the display. Hoog renders the 3D world at native resolution, and Ultra renders it at 150% before downsampling. Lower presets render at a reduced internal resolution and cut shadows, grass, reflections, fog, bloom, small pebbles, view distance and particle counts, so low-end PCs stay playable. Start with a preset directly using `python main.py --quality low` (ultra, high, medium, low or minimal). Audio failure is non-fatal. Linux may require SDL/OpenGL packages supplied by its distribution. First launch spends a few seconds building meshes and synthesizing audio.
 
+## Eén verhaal in 19 hoofdstukken · 1.12.0
+
+Kies **Reis beginnen** of **Reis hervatten**. Bij een nieuwe reis wacht Reijer bij de vijver in Haven. Praat met hem met **E**. Open **J** om het verhaal en de volgende stap te lezen. Kies **Volg het verhaal** om het kompas weer op de campagne te richten. **M** opent de atlas.
+
+| Hoofdstuk | Wat speel je vrij? |
+| --- | --- |
+| 1–4 | Volg Mira’s drie lichten, bevrijd de boswachter en breng Naoufal vijf druppels essentie. |
+| 5–8 | Onderzoek de laatste overtocht. Loods Ise door de mist, herstel Mirrorwater en leer het getijdenlied in Moonwake. |
+| 9–12 | Herstel het waterrad, zoek de derde echo bij Cinder Gate en lees de namen in de grot. Ruben leert je daarna zweven. |
+| 13–16 | Haal achtereenvolgens Haven Sweep, Temple Traverse en Marsh Lanterns. Brons is voldoende. Breng met Lio de brief van de sterrenpost thuis. |
+| 17–19 | Bevrijd Nahl met het lied of in een gevecht. Vraag Reijer naar het Archief, versla de Klokkenwachter en lees de eed van Aren aan de westelijke lessenaar. |
+
+Je kunt vrij rondlopen. Missies, reispunten en gevechten met de wachters komen in volgorde beschikbaar. Bij een oudere save begint de route bij het eerste ontbrekende hoofdstuk. Eerder behaalde resultaten blijven tellen. De wereld deelt onder meer de heiligdommen en de klokken. Persoonlijke opdrachten, vluchttijden en de finale horen bij je personage. Gebruik in een kamer op alle apparaten versie 1.12.0.
+
 ## De Echokring
 
-Open **De Echokring** rechtsboven in het hoofdmenu of start met `python main.py --echo`. Kies een element met **1–4** of de pijltjestoetsen, klik op de moeilijkheidsgraad om die te wijzigen en druk op **Enter**. Je speelt solo met een tijdelijk personage van niveau 6 met alle technieken. Je campagne en personages blijven intact.
+Na het Archief verschijnt bij de Sterrenwacht een gouden poort. Stap in de cirkel, druk op **E** en daarna op **Enter**. Je speelt met je eigen element, niveau en vaardigheden. Ook in een kamer doorloop je deze proef alleen. Na de proef sta je weer bij de Sterrenwacht en heb je je spullen terug. Je kunt Aren opnieuw uitdagen.
 
 - Versla vier golven met één leven. Met **Tab** richt je op een geest. Kijk rond met de rechtermuisknop en gebruik **Esc** om te pauzeren.
 - Blijf 1,5 seconde in de groene cirkel voor 30 leven, volle energie, twee seconden bescherming en 150 punten. Per golf kun je dit één keer doen.
@@ -30,11 +44,11 @@ Open **De Echokring** rechtsboven in het hoofdmenu of start met `python main.py 
 
 ## Versie 1.11.1
 
-Haven heeft een vernieuwd dorpsplein, een lantaarntoren en een verlicht pad naar het Fluisterbos. De boswachter heeft meerdere gevechtsfasen en toont waar zijn aanvallen landen. Onder **Instellingen** kun je de vensterresolutie en schermtrilling aanpassen. Multiplayer gebruikt kleinere updates en voorspelt lokaal je eigen loopbewegingen. Gebruik in een kamer op alle apparaten versie 1.11.1.
+Haven heeft een vernieuwd dorpsplein, een lantaarntoren en een verlicht pad naar het Fluisterbos. De boswachter heeft meerdere gevechtsfasen en toont waar zijn aanvallen landen. Onder **Instellingen** kun je de vensterresolutie en schermtrilling aanpassen. Multiplayer gebruikt kleinere updates en voorspelt lokaal je eigen loopbewegingen.
 
 ## De watertuinen · 1.11.0
 
-Kies **De watertuinen** in het hoofdmenu. Praat met Nima via **E**, volg de stroom naar de vier bloemen en zoek de bron achter de waterval. **Esc → De watertuinen** toont de stand van de sluizen. Via **Volg op het kompas** ga je naar de volgende stap. Iedere reiziger heeft in coöp eigen sluizen. Na het herstel van het waterrad opent Mees zijn marktkramen.
+Volg na Moonwake het kompas naar de Soravallei. Praat met Nima via **E**, volg de stroom naar de vier bloemen en zoek de bron achter de waterval. **J → De slag van het rad** toont de stand van de sluizen. Via **Volg op het kompas** ga je naar de volgende stap. Iedere reiziger heeft in coöp eigen sluizen. Na het herstel van het waterrad opent Mees zijn marktkramen.
 
 **F1** opent of sluit de uitleg. Je vindt die ook onder **Esc → Uitleg en besturing**. In een nieuwe soloreis begint de uitleg vanzelf. In **Instellingen** kun je dynamisch weer en de lichtcyclus apart bedienen. Verhaal, Normaal en Expert bepalen in solo de reactietijd, schade en herstelduur van tegenstanders. Coöp gebruikt Normaal.
 
@@ -49,7 +63,7 @@ Bij wijzigingen bewaart de game de vorige geldige versie van de solowereld, de c
 
 ## De sterrenpost · 1.10.0
 
-Kies **De brief zonder adres** in het hoofdmenu of open **J → De sterrenpost**. Lees Ises brief met **E** en laat drie sterren tegelijk branden. In **De vlucht van Lio** roep je de lichtmot bij de eerste boog en sprint je met **linker Ctrl** naar de volgende. Als het licht dooft, kun je bij de laatste bereikte poort verder. In **De sterrenregen** vang je vijf sterren door op het juiste moment in de gouden cirkel te staan. Je keuze bij de zon of de maan bepaalt het einde.
+Open na de drie vluchten **J → De sterrenpost**. Lees Ises brief met **E** en laat drie sterren tegelijk branden. In **De vlucht van Lio** roep je de lichtmot bij de eerste boog en sprint je met **linker Ctrl** naar de volgende. Als het licht dooft, kun je bij de laatste bereikte poort verder. In **De sterrenregen** vang je vijf sterren door op het juiste moment in de gouden cirkel te staan. Je keuze bij de zon of de maan bepaalt het einde.
 
 De voortgang hoort bij je personage. Via het hoofdmenu hervat je de reis bij je laatste controlepunt. Na afloop wijst Lio de richting van je reisdoel aan. In het dagboek kun je Lio laten uitrusten of weer laten meevliegen.
 
@@ -63,35 +77,35 @@ In a multiplayer room, place a pin on **M** and choose **Deel met groep**. Teamm
 
 ## Het mistbaken
 
-Choose **Het mistbaken** on the title screen to begin at the signal house. Read the log with your interact key (default **E**), then use the instrument again to hear and see the pilot signal. Walk to the three named bells to repeat it. Complete both signals and meet Ise at the new pier to receive the pilot light. Activate the pilot light in your inventory to follow golden sparks to the nearest unopened chest. Each character keeps their completed signals, the restored harbour and the wearable light. The journal and compass also lead here during a journey.
+After the ferry chapter, head to the signal house. Read the log with your interact key (default **E**), then use the instrument again to hear and see the pilot signal. Walk to the three named bells to repeat it. Complete both signals and meet Ise at the new pier to receive the pilot light. Activate the pilot light in your inventory to follow golden sparks to the nearest unopened chest. Each character keeps their completed signals, the restored harbour and the wearable light. The journal and compass also lead here during a journey.
 
 ## Het lichtspoor
 
-Choose **Het lichtspoor** on the title screen, or open the journal during a journey. Follow the compass to the watchpost at the entrance to Lantern Haven. Read the inscription with your interact key (default **E**), then use the landmarks in each clue to find the next lamp. The journal keeps your current clue and shows which lanterns you have lit. Lighting all three earns three relics for that character.
+After speaking to Reijer, open **J → Mira’s lichtspoor**. Follow the compass to the watchpost at the entrance to Lantern Haven. Read the inscription with your interact key (default **E**), then use the landmarks in each clue to find the next lamp. The journal keeps your current clue and shows which lanterns you have lit. Lighting all three earns three relics for that character.
 
 ## De laatste overtocht
 
-Choose **De laatste overtocht** to join Reijer at the ferry ledger in Lantern Haven. The playable chapter follows Reijer, Naoufal and Ruben through the village and its waterfront. Its Dutch dialogue responds to events in the main campaign. Follow the compass and press **E** to investigate or speak. Turn the rower's bench over and inspect both clues in either order. At the wreck, the ferry bells and the final decision, click an option or press **1** or **2**. **Esc** leaves a conversation so you can return to it. Open **J → De laatste overtocht** for the clues your character has actually discovered.
+After helping Naoufal, join Reijer at the ferry ledger in Lantern Haven. The playable chapter follows Reijer, Naoufal and Ruben through the village and its waterfront. Its Dutch dialogue responds to events in the main campaign. Follow the compass and press **E** to investigate or speak. Turn the rower's bench over and inspect both clues in either order. At the wreck, the ferry bells and the final decision, click an option or press **1** or **2**. **Esc** leaves a conversation so you can return to it. Open **J → De laatste overtocht** for the clues your character has actually discovered.
 
 Your choice changes the quay for that character. The chapter saves after each scene and is available on new and existing profiles. **Character → Kapsel** changes the hairstyle on the live model. All four hairstyles are also available during creation.
 
 ## Moonwake
 
-Choose **Moonwake** on the title screen to join Reijer in Lantern Haven. In the campaign, speak to Reijer or track **J → Moonwake**. Restoring Mirrorwater also draws attention to a voice in the river. Follow Reijer’s directions to the mother-of-pearl shell on the eastern bank and press **E** to enter the spirit sea. The chapter is open from level one. Characters who already rescued the mooncalf can go directly from Reijer to the reunion at the shell.
+Return to Reijer after restoring Mirrorwater. Open **J → Het lied van de rivier** to follow the voice. Follow Reijer’s directions to the mother-of-pearl shell on the eastern bank and press **E** to enter the spirit sea. Characters who already rescued the mooncalf can go directly from Reijer to the reunion at the shell.
 
-Steer with **A / D** and climb or dive with **W / S**. Use the arrow keys or right-drag to look around your glider. The view eases back toward the towers when you release it. Hold **Space** to surge through a violet squall. Pearls refill your wing energy. Approach each lantern, match its height, and answer with **E** or the left mouse button when **ROEP** appears. Bring the rescued calf back to the shell and report to Reijer. With all three shrines restored, the song opens another way to reach Nahl at the northern rift. If Nahl is already free, Reijer has a different closing conversation. Revisit the shell to hear the whales or replay the flight for a better score.
+Steer with **A / D** and climb or dive with **W / S**. Use the arrow keys or right-drag to look around your glider. The view eases back toward the towers when you release it. Hold **Space** to surge through a violet squall. Pearls refill your wing energy. Approach each lantern, match its height, and answer with **E** or the left mouse button when **ROEP** appears. Bring the rescued calf back to the shell and report to Reijer. After the observatory, the song opens another way to reach Nahl at the northern rift. If Nahl is already free, Reijer has a different closing conversation. Revisit the shell to hear the whales or replay the flight for a better score.
 
 The far sky is a matte painting. The leviathan, its family, the pilot, islands, tethers, sea and reflections render live. Three synchronised music parts bring in plucked strings and percussion as you free the spirit. Below the Hoog preset the sea uses sky reflections. The crossing uses your remapped movement, jump and interact keys.
 
 ## Start your journey
 
-1. Select **Reis beginnen**, type a name, and choose **one permanent element**. There are four local character slots. Press **C** in-game, or open Character → Switch character, to create/select another bender. Each has its own permanent element, XP, skills, inventory, and discoveries. The world and story stay shared. Switching is available away from enemies and preserves health percentage, energy, and cooldowns. Your existing character is migrated automatically without losing progress. Outfit shade can be changed on the Character screen.
-2. Speak to **Keeper Reijer** near the reflecting pool. Talk to **Naoufal** for the side quest.
+1. Select **Reis beginnen**, type a name, and choose **one permanent element**. There are four local character slots. Press **C** in-game, or open Character → Switch character, to create/select another bender. Each has its own permanent element, XP, skills, inventory, and discoveries. Party milestones are shared while personal quests follow the selected character. Switching is available away from enemies and preserves health percentage, energy, and cooldowns. Your existing character is migrated automatically without losing progress. Outfit shade can be changed on the Character screen.
+2. Speak to **Keeper Reijer** near the reflecting pool. Follow Mira’s lantern trail to the first guardian.
 3. Follow the paths into the four regions. Collect tablets, chests, moonleaf, and relics. Discovered locations unlock map travel.
 4. Free the guardians at **Whispering Grove**, **Mirrorwater Sanctuary**, and **Cinder Gate**. Interact with each shrine after its guardian falls.
-5. After restoring all three echoes, find **Nahl** in the far northern rift and free him from the corruption. Exploration can continue afterward.
+5. Finish the sky trails and the observatory, free **Nahl**, then follow the bells to the Archive and the final encounter with **Aren**.
 
-The gold diamond marks your current objective on the compass and both maps. The tracker follows the story automatically. Open **J** to track a different shrine or Naoufal's request, or to return to the main story. Once you free a guardian, its marker moves to the shrine you need to restore. Open **M** and click **Mark** beside a location to set your own waypoint, including after the story ends.
+The gold diamond marks your current objective on the compass and both maps. The tracker follows the story automatically. Open **J** to follow your current chapter or review unlocked activities. Once you free a guardian, its marker moves to the shrine you need to restore. Open **M** and click **Mark** beside a location to set your own waypoint, including after the story ends.
 
 The western cave hides lore and treasure; Ruben at the Air Temple exchanges **three relics for a skill point**. Ordinary spirits return after 90 seconds when no player is close. Restored guardians and the ending remain completed in that world.
 
@@ -103,7 +117,7 @@ The bells and completed chapter are saved with the world. If the whole party lea
 
 ## Sky Trails
 
-Speak to **Ruben** at the **Temple of the Last Wind** to unlock the **Silkwing Glider** for that character. After the main story, the Sky Trails page offers a direct spirit path to Ruben. Press **Space** while airborne to deploy or fold the wing. Steer with the movement keys and hold **F** to dive. Blue updrafts give you lift.
+Speak to **Ruben** at the **Temple of the Last Wind** to unlock the **Silkwing Glider** for that character. After discovering the temple, the Sky Trails page offers a direct spirit path to Ruben. Press **Space** while airborne to deploy or fold the wing. Steer with the movement keys and hold **F** to dive. Blue updrafts give you lift.
 
 Open **M → Sky Trails** to mark a launch pad, travel to it or check your personal records. Press **E** at the pad to start Haven Sweep, Temple Traverse or Marsh Lanterns. Fly through the lit gates in order. Press **E** again to end the run early. Your best time and medal are saved per character, and the first clear of each route earns a relic.
 
@@ -211,6 +225,7 @@ python -m unittest discover -v
 python tests/moonwake_playthrough.py
 python tests/gardens_playthrough.py
 python tests/crossing_playthrough.py
+python tests/echo_playthrough.py
 python tests/camera_smoke.py
 python tests/graphics_smoke.py
 python tests/visual_qa.py

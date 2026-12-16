@@ -95,7 +95,7 @@ def pages(node,c,quest):
                 'Aan de oever staat een maanschelp. Raak haar aan. Vlieg in die herinnering langs de drie torens en geef de moeder haar eigen stem terug.')
     if node=='report':
         end=('Toen jij Nahl zijn naam teruggaf, vroeg hij wie hier nog naar hem om zou kijken. Morgen neem ik hem mee naar de oever. Hij moet dit zelf horen.'
-             if quest['finished'] else 'Nahl kent dit lied. Hij floot het terwijl hij de lantarens aanstak. Herstel de drie heiligdommen. Zing het daarna bij de witte luistersteen, vlak voor zijn kloof.')
+             if quest['finished'] else 'Nahl floot dit lied bij de lantaarns. Onthoud het voor als je hem vindt. Hoor je waar de rivier stilvalt? Bij Nima in de Soravallei. Er is iets met haar rad.')
         return ('Het glas stond hier nog te trillen toen je de hoek om kwam. Eerst die diepe toon. Toen een hoge die er dwars doorheen piepte. Dat was het jong, hè?',end)
     return {
         'lead':('In het parelmoer trilt een lage toon. Op de koperen voet staat: “Voor wie in de mist op antwoord wacht.” Het merkteken van Reijers vader staat eronder.',),

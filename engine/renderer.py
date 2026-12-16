@@ -19,7 +19,7 @@ from engine.ferry_scene import ferry_mesh, remembered_ferry, waterfront
 from engine.lantern_scene import waypost_meshes, wayposts
 from engine.tide_scene import shell_mesh, shell, listening_stone, homecoming
 from config import ELEMENT_HAIR
-from world import crossing, tidesong
+from world import crossing, tidesong, story
 from engine.character_models import FITTED, torso_transform
 from engine.geometry import cube,cone,sphere,ring,transformed,triangle
 from engine.moonkin import leviathan
@@ -800,7 +800,13 @@ class Renderer:
             strut((side*.67,-.56,.12),(side*.60,-.045,-.50),.024,brass)
 
     def flight_details(self,snapshot,viewer_id,t,near):
+        viewer=next((p for p in snapshot['players'] if p['id']==viewer_id),None)
+        campaign = viewer and snapshot['quest'].get('campaign')
+        if campaign and not story.unlocked(snapshot, viewer['character'], 'sky:haven'):
+            return
         for course in COURSES.values():
+            if campaign and not story.unlocked(snapshot, viewer['character'], 'sky:'+course.key):
+                continue
             x,z=course.launch
             if near(x,z,90):
                 y=height(x,z)+.16
@@ -817,7 +823,6 @@ class Renderer:
                 opacity=math.sin(progress*math.pi)*.57
                 self.sprites.add((px,y,pz),(.38,.73),(.47,.87,.83),4,opacity)
             self.add('flat_ring',(x,floor+.15,z),(radius*.43,.09,radius*.43),(.26,.63,.61),glow=.30)
-        viewer=next((p for p in snapshot['players'] if p['id']==viewer_id),None)
         run=viewer.get('sky_run') if viewer else None
         if not run:return
         course=COURSES[run['course']]
@@ -1038,7 +1043,7 @@ class Renderer:
         if arena:
             dusk = .82
         shadows = np.zeros((12,4),dtype='f4')
-        actors = [(p['x'], p['z'], p['y'], .85) for p in snapshot['players'] if not p.get('moon_flying')]
+        actors = [(p['x'], p['z'], p['y'], .85) for p in snapshot['players'] if not p.get('moon_flying') and not p.get('echo_active')]
         if viewer and math.hypot(viewer['x']-120., viewer['z']-142.)<70.:
             from world.gardens import resident
             for merchant in (True,False):
@@ -1067,10 +1072,12 @@ class Renderer:
         ctx.enable(moderngl.DEPTH_TEST)
         candidates=[]
         def near(x,z,r=120):return (x-camera.target[0])**2+(z-camera.target[2])**2<r*r
+        progress = (story.INDEX[story.current(snapshot,viewer['character'])]
+                    if viewer and snapshot['quest'].get('campaign') else len(story.ORDER))
         wayposts(self,viewer,t,near,candidates)
         if arena:
             echo_scene.draw(self, arena, t, candidates, eye=camera.eye)
-        else:
+        elif progress >= story.INDEX['starfall']:
             star_scene.draw(self,viewer,t,near,candidates,snapshot,
                             portrait=getattr(camera,'portrait',False))
         beacon_scene.draw(self,viewer,snapshot['time'],near,candidates)
@@ -1182,8 +1189,8 @@ class Renderer:
             if viewer and not collectible_available(item,snapshot['opened'],viewer['character']):continue
             valley.treasure(self,item,t)
         if near(*crossing.LANDING):waterfront(self,viewer,t,snapshot['time'],snapshot.get('ferry_chimes',{}))
-        if near(*tidesong.SHELL):shell(self,viewer,t)
-        if near(*tidesong.STONE):listening_stone(self)
+        if progress >= story.INDEX['moonwake'] and near(*tidesong.SHELL):shell(self,viewer,t)
+        if progress >= story.INDEX['rift'] and near(*tidesong.STONE):listening_stone(self)
         if 'tide_age' in snapshot:homecoming(self,snapshot['tide_age'])
         if 'ferry_memory' in snapshot:remembered_ferry(self,snapshot['ferry_memory'])
         for ally in snapshot['players']:
@@ -1207,7 +1214,7 @@ class Renderer:
             self.person({'character':{'element':npc['element']},'witness':npc['id'],'speaking':speaking,
                          'x':npc['x'],'z':npc['z'],'y':height(npc['x'],npc['z']),'yaw':yaw,'moving':False},t,True)
         for p in snapshot['players']:
-            if p.get('moon_flying'):continue
+            if p.get('moon_flying') or p.get('echo_active'):continue
             if getattr(camera,'portrait',False) and p is not viewer:continue
             if p is viewer and getattr(camera,'hide_viewer',False):continue
             if near(p['x'],p['z']):

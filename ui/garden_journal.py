@@ -1,7 +1,7 @@
 """Watercourse guide and in-world interaction prompts for Soravallei."""
 import math
 import pygame
-from world import gardens
+from world import gardens, story
 from world.terrain import height
 
 CREAM = (246,238,216)
@@ -75,7 +75,7 @@ def hud(ui,g,p,s):
     c = p['character']
     day = s['day_time']
     labels = [(gardens.resident(day),'Nima',3.65),(gardens.resident(day,True),'Mees',3.65)]
-    if g.tracked_objective == 'gardens':
+    if g.tracked_objective == 'gardens' or (g.tracked_objective == 'story' and story.current(s,c)=='gardens'):
         _,target = gardens.objective(c,day)
         if target in gardens.GATES:
             labels.append((target,'Sluis',2.6))

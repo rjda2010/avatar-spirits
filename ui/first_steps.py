@@ -18,7 +18,7 @@ def advance(game, p):
         if game.audio.enabled:
             game.audio.sounds['ui'].play()
         if index+1 == COUNT:
-            game.notify('Uitleg voltooid. Kies een reisdoel in je dagboek.', 4.)
+            game.notify('Uitleg voltooid. Volg het gouden hoofdstuk in je dagboek.', 4.)
 
 
 def draw(game, p):

@@ -2,8 +2,10 @@
 import math
 import pygame
 from config import ROOT, VERSION, ELEMENTS, ELEMENT_HAIR, HAIRCUTS, ROBE_STYLES
-from world import crossing as story
+from world import crossing as story, story as route
+from ui import campaign
 from world.terrain import collectible_available
+from world.objectives import LANDMARK_BY_ID, SHRINES, destination
 from world import tidesong, lanterns, beacon, starfall
 from ui.moonwake import emblem, primary, spaced
 from ui.insignia import stamp, ELEMENT_NAMES
@@ -54,7 +56,7 @@ def menu(ui, g):
         art = title_art()
         ui.haven_title = pygame.transform.smoothscale(art, (ui.w, ui.h))
         ui.haven_title.blit(shade(ui, (600, ui.h), False, 115, 0), (0, 0))
-        ui.haven_title.blit(shade(ui, (ui.w, 162), True, 0, 222), (0, 638))
+        ui.haven_title.blit(shade(ui, (ui.w, 330), True, 0, 248), (0, 470))
     s.blit(ui.haven_title, (0, 0))
     if g.settings['camera_motion']:
         for i in range(45):
@@ -89,38 +91,7 @@ def menu(ui, g):
         ui.text(name, 93, rect.y+8, 22, GOLD if hover else CREAM)
         ui.buttons.append((rect, action, True))
     ui.text('v'+VERSION, 78, 745, 15, MIST)
-    from ui.echo import entry
-    entry(ui)
-    step = starfall.stage(g.profile or {})
-    chapters = (
-        ('gardens','De watertuinen','gardens_start'),
-        ('stars',starfall.TITLE,'star_start'),
-        ('moon','Moonwake','moon_start'),
-        ('ferry',story.TITLE,'ferry_start'),
-        ('bell',beacon.TITLE,'beacon_start'),
-        ('lantern',lanterns.TITLE,'lantern_start'),
-    )
-    s.blit(shade(ui,(850,240),True,0,180),(430,560))
-    spaced(ui, 'HOOFDSTUKKEN', 436, 596, 13, GOLD, 3)
-    pygame.draw.line(s,(*GOLD,152),(599,605),(1212,605))
-    for i,(icon,label,action) in enumerate(chapters):
-        x,y = 433+i%3*264,625+i//3*73
-        rect = pygame.Rect(x,y,251,62)
-        hover = rect.collidepoint(ui.mouse)
-        pigment = BLUE if not i else GOLD
-        pygame.draw.rect(s,(29,58,60,249) if hover else (9,25,32,231),rect,border_radius=5)
-        pygame.draw.rect(s,pigment if hover else (*pigment,100),rect,1,border_radius=5)
-        stamp(s,icon,(x+30,y+31),30,pigment)
-        if icon in ('stars','gardens'):
-            sub = ('Soravallei' if not i else 'De sterrenwacht' if step>=starfall.DONE
-                   else starfall.CHAPTERS[starfall.chapter(step)])
-            ui.text(label,x+55,y+9,18,CREAM,True)
-            ui.text(sub,x+55,y+34,14,pigment)
-        else:
-            ui.text(label,x+55,y+19,17,CREAM,True)
-        if hover:
-            pygame.draw.line(s,pigment,(x+2,y+5),(x+2,y+57),3)
-        ui.buttons.append((rect,action,True))
+    campaign.preview(ui, getattr(g, 'menu_chapter', None))
 
 
 def scene(ui,g,p):
@@ -218,11 +189,11 @@ def scene(ui,g,p):
         if current:
             for i in range(len(d['pages'])):
                 pygame.draw.line(s,GOLD if i<=d['index'] else (68,83,81),(x+i*22,746),(x+i*22+14,746),2)
-        if not current and who=='sena' and actual=='sena':
+        if not current and who=='sena' and actual=='sena' and route.unlocked(g.snapshot,p['character'],'crossing'):
             ui.button('Vraag naar het veerboek',(x,724,310,48),'ferry_visit')
-        if not current and who=='sena' and tidesong.stage(p['character']) in ('meet','report'):
+        if not current and who=='sena' and route.unlocked(g.snapshot,p['character'],'moonwake') and tidesong.stage(p['character']) in ('meet','report'):
             ui.button('Vraag naar Moonwake',(x+330,724,270,48),'moon_start')
-        if not current and who=='taro' and actual=='done' and not d.get('recalled'):
+        if not current and who=='taro' and actual=='done' and not d.get('recalled') and route.unlocked(g.snapshot,p['character'],'crossing'):
             ui.button('Vraag naar de kade',(x,724,310,48),'ferry_recall')
         key=g.settings['controls']['interact'].upper()
         label=({'wreck':'Neem de knikker mee','orin':'Naar de veerbel','home_names':'Sluit het veerboek','home_watch':'Sluit het veerboek'}.get(current,'Verder') if last else 'Verder')
@@ -259,31 +230,56 @@ def journal(ui,g,c):
     ui.button('Terug naar dagboek',(80,708,255,43),'panel:journal')
 
 
+def witnesses(snapshot, character):
+    for npc in story.cast(character):
+        if npc['id']=='taro' and not route.unlocked(snapshot, character, 'taro'):
+            continue
+        if npc['id']=='orin':
+            chapter = 'crossing' if story.stage(character)=='orin' else 'sky'
+            if not route.unlocked(snapshot, character, chapter):
+                continue
+        yield npc
+
+
 def hud_prompt(ui,g,p):
-    current=story.stage(p['character'])
-    node=tidesong.contact(p,g.snapshot['quest'])
-    lamp=lanterns.prompt(p)
-    if node:
-        text={'invite':'Vraag Reijer naar Moonwake','report':'Vertel Reijer over de moeder','lead':'Onderzoek de maanschelp',
-              'sail':'Raak de maanschelp aan','answer':'Roep de maanwalvis','revisit':'Luister naar de rivier','rift':'Luister bij de witte steen'}[node]
+    if p.get('gliding') or p.get('sky_run'):
+        return
+    c, snapshot = p['character'], g.snapshot
+    current = story.stage(c)
+    stage = route.current(snapshot,c)
+    def ready(chapter):
+        return route.INDEX[chapter] <= route.INDEX[stage]
+    node = tidesong.contact(p,snapshot['quest'],True) if ready('moonwake') else None
+    if node=='rift' and not ready('rift'):
+        node = None
+    if story.nearby(p,route.FINALE,4.) and ready('echo'):
+        text = 'Betreed de Echokring'
     elif p.get('ferry_trip'):text='De nachtveer steekt over'
-    elif starfall.prompt(p):text=starfall.prompt(p)
-    elif beacon.prompt(p):text=beacon.prompt(p)
-    elif lamp:text=lamp
-    elif current=='done' and (story.nearby(p,story.LANDING,3.8) or
+    elif current=='done' and ready('crossing') and (story.nearby(p,story.LANDING,3.8) or
                               story.ending(p['character'])=='watch' and story.nearby(p,story.FAR_BANK,3.8)):
         ending=story.ending(p['character'])
         text='Stap op de nachtveer' if ending=='watch' else 'Laat de naamlichtjes los'
-    elif current!='done' and g.tracked_objective=='crossing' and story.nearby(p,story.point(current)):
+    elif current!='done' and story.nearby(p,story.point(current)) and ready('crossing'):
         text={'wreck':'Onderzoek de roeibank','signal':'Bespeel de veerbel','choice':'Praat met Reijer','home':'Praat met Naoufal'}.get(current,'Praat met '+story.NAMES.get(current,'Reijer'))
+    elif node:
+        text={'invite':'Vraag Reijer naar Moonwake','report':'Vertel Reijer over de moeder','lead':'Onderzoek de maanschelp',
+              'sail':'Raak de maanschelp aan','answer':'Roep de maanwalvis','revisit':'Luister naar de rivier','rift':'Luister bij de witte steen'}[node]
+    elif ready('starfall') and (prompt := starfall.prompt(p)):text=prompt
+    elif ready('beacon') and (prompt := beacon.prompt(p)):text=prompt
+    elif ready('lanterns') and (prompt := lanterns.prompt(p)):text=prompt
     else:
-        npc = next((n for n in story.cast(p['character']) if story.nearby(p,(n['x'],n['z']),4.5)), None)
+        npc = next((n for n in witnesses(snapshot,c) if story.nearby(p,(n['x'],n['z']),4.5)), None)
         item = next((i for i in g.snapshot['items'] if collectible_available(i,g.snapshot['opened'],p['character'])
                      and story.nearby(p, (i['x'],i['z']),3.5)), None)
         if npc:
             text = 'Praat met ' + story.NAMES[npc['id']]
         elif item:
             text = {'chest':'Open de schatkist','herb':'Pluk maanblad','lore':'Lees de inscriptie'}[item['kind']]
+        elif ready('cave') and story.nearby(p,destination(LANDMARK_BY_ID['cave']),11.):
+            text = 'Lees de namen in de steen'
+        elif stage in SHRINES and story.nearby(p,destination(LANDMARK_BY_ID[stage]),11.) and not any(
+                enemy['id']==stage and enemy['hp']>0 for enemy in snapshot['enemies']):
+            text = 'Herstel de echo van Nahl'
         else:
             return
     if not p.get('ferry_trip'):text=g.settings['controls']['interact'].upper()+'     '+text

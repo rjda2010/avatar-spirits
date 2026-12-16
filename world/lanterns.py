@@ -49,7 +49,7 @@ INSCRIPTIONS = (
     'Onder de dakpan ligt een veer. “Toen ik tussen de huizen stond, riep mijn zus vanaf het zweefplatform. '
     'Bij het licht met de vleugel durfde ik eindelijk terug te roepen.”',
     'Het derde licht springt aan. Onder het glas staat in twee handschriften: '
-    '“Voor wie na ons thuiskomt.” In de voet van de paal vind je drie relikwieën. Ruben kan je er een vaardigheidspunt voor geven.',
+    '“Voor wie na ons thuiskomt.” Je vindt drie relieken in de voet van de paal. Aan de bosrand buigen de takken naar het licht.',
 )
 
 

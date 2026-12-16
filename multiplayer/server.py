@@ -11,7 +11,7 @@ floats are rounded to millimetres. The simulation stays authoritative.
 import argparse,copy,json,selectors,socket,threading,time,uuid,logging
 from config import PORT,TICK_RATE,MAX_PLAYERS,VERSION,ROOT
 from multiplayer.networking import room_code,local_ip,packet,decode,MAX_PACKET,ProtocolError
-from world.simulation import Simulation
+from world.campaign import Campaign
 from player.continuity import reconcile, record_change
 from player import storage
 from player.progression import validate_profile, validate_world
@@ -118,7 +118,7 @@ class SnapshotEncoder:
 
 class RoomServer:
     def __init__(self,host='0.0.0.0',port=PORT,advertise=None,persist=True):
-        self.sim=Simulation();self.persist=persist;self.profiles={};self.saved_path=ROOT/'saves'/'multiplayer_world.json'
+        self.sim=Campaign();self.persist=persist;self.profiles={};self.saved_path=ROOT/'saves'/'multiplayer_world.json'
         self.recovery_notice = ''
         if persist:
             def recovered(message):
@@ -126,7 +126,7 @@ class RoomServer:
                 log.warning(message)
             data = storage.load(self.saved_path,validate_room,'Kamer',recovered)
             if data is not None:
-                self.sim = Simulation(data)
+                self.sim = Campaign(data)
                 self.profiles = data.get('profiles',{})
         self.encoder=SnapshotEncoder(self.sim)
         self.listener=socket.socket();self.listener.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);self.listener.bind((host,port));self.listener.listen(8);self.listener.setblocking(False)

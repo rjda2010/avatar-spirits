@@ -37,7 +37,7 @@ def journal(ui, character, interact_key):
         ui.wrap(f'Gebruik {interact_key} bij een lantaarnpaal om hem te onderzoeken.', 80, 495, 385, 18)
         ui.button('Volg het lichtspoor', (80, 586, 258, 46), 'track:lanterns', accent=True)
     else:
-        ui.button('Naar Het mistbaken', (80, 586, 258, 46), 'panel:beacon', accent=True)
+        ui.button('Volg het verhaal', (80, 586, 258, 46), 'track:story', accent=True)
 
     ui.panel((523, 205, 674, 397))
     pygame.draw.line(ui.surface, UNLIT, (568, 300), (1150, 300), 2)

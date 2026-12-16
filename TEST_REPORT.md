@@ -1,5 +1,15 @@
 # Verification
 
+## 1.12.0 · De eed van Aren
+
+Getest op macOS met Python 3.13.7, Pygame CE 2.5.8 en de OpenGL-renderer van de Apple M2.
+
+- Alle 180 tests van `python -m unittest discover` slaagden. Ook `python main.py --smoke` eindigde met status 0.
+- De zes tests in `tests/test_campaign_story.py` controleren de hoofdstukvolgorde, keuzes, vergrendelde doelen en reizen, een oudere save, gedeelde wachters en de epiloog. De tests verplaatsen de speler tussen doelen en versnellen gevechten en vluchten.
+- `python tests/echo_playthrough.py` start met een testpersonage bij hoofdstuk 19. Via de Sterrenwacht, vier golven, de eclips en de overwinning keerde het personage terug met zijn eigen uitrusting. Ook een nederlaag, herkansing en afgebroken poging slaagden. Alle vastgelegde beelden gaven `GL_NO_ERROR`.
+- De grafische scenario’s voor de overtocht, Moonwake en de watertuinen slaagden met tijdelijke saves en voorbereide eerdere hoofdstukken. De tests voor het menu, wisselen van personage en vier schermresoluties slaagden ook.
+- In een lokale kamer met twee clients bleef de poort voor de tweede speler gesloten. Na een versnelde finale bevestigde de host de overwinning van de eerste speler en werd deze lokaal opgeslagen. Spelen tussen afzonderlijke apparaten is niet getest.
+
 ## 1.11.0 · De watertuinen
 
 Windows, Python 3.13, Pygame CE 2.5.8, ModernGL 5.12 en een AMD Radeon RX 7800 XT.

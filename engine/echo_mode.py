@@ -1,4 +1,5 @@
-"""Solo arena screens and input. Only completed scores can leave the trial."""
+"""Pause the campaign for Aren's trial and return to the same hero and world."""
+from dataclasses import dataclass
 import math
 import numpy as np
 import pygame
@@ -6,9 +7,22 @@ from config import ELEMENTS, ROOT
 from engine.camera import look_at, perspective
 from player import storage
 from world.echo import EchoTrial
+from world.simulation import Simulation
 
 LEVELS = ('story', 'normal', 'expert')
 RECORDS = ROOT / 'saves' / 'echo_records.json'
+
+
+@dataclass
+class CampaignReturn:
+    sim: Simulation | None
+    pid: str
+    snapshot: dict
+    objective: str
+    intros: set
+    camera: tuple
+    completed: bool = False
+    save_attempted: bool = False
 
 
 def validate_records(scores):
@@ -38,7 +52,7 @@ def finish(g):
 
 
 class Vista:
-    """Frame the arena and the fighter to the right of the element picker."""
+    """Frame the arena and fighter beside Aren's opening words."""
     def __init__(self, g):
         p = g.current()
         x, y, z = p['x'], p['y'], p['z']
@@ -49,23 +63,83 @@ class Vista:
         self.vp = perspective(math.radians(52.), g.renderer.aspect) @ look_at(self.eye, self.target)
 
 
-def start(g, element=None, difficulty=None):
-    if g.state == 'menu':
-        g.notice_time = 0.
-        try:
-            g.echo_scores = storage.load(RECORDS, validate_records, 'Echorecords', g.notify) or {}
-        except (ValueError, OSError):
-            g.echo_scores = {}
-            g.notify('De Echokring kon de records niet laden.', 5.)
+def enter(g):
+    """Called after the campaign has admitted the player at the observatory."""
+    if g.state != 'play' or isinstance(g.sim, EchoTrial) or not (g.sim or g.client):
+        return False
+    player = g.current()
+    if not player or not player.get('echo_active'):
+        return False
+    g.notice_time = 0.
+    try:
+        g.echo_scores = storage.load(RECORDS, validate_records, 'Echorecords', g.notify) or {}
+    except (ValueError, OSError):
+        g.echo_scores = {}
+        g.notify('De Echokring kon de records niet laden.', 5.)
+    g.echo_return = CampaignReturn(g.sim, g.pid, g.snapshot, g.tracked_objective, g.intros,
+                                   (g.camera.yaw, g.camera.pitch, g.camera.distance))
+    _attempt(g, player['character'], g.snapshot.get('difficulty', g.settings['difficulty']))
+    return True
+
+
+def _attempt(g, character, difficulty):
     g.echo_best = False
-    g.sim = EchoTrial(element or (g.profile or {}).get('element','fire'),
-                      difficulty or g.settings['difficulty'])
+    g.sim = EchoTrial(character['element'], difficulty, character=character)
     g.pid = 'local'
     g.state = g.panel_return = 'play'
     g.panel = 'echo_intro'
     g.snapshot = g.sim.snapshot()
     g.reset_view(g.current())
     g.set_orbit(False)
+    g.ui.buttons.clear()
+
+
+def _complete(g):
+    """Commit once, waiting for the host's character update before a room save."""
+    campaign = g.echo_return
+    if campaign.save_attempted:
+        return
+    trial, snapshot = g.sim, g.snapshot
+    try:
+        g.sim, g.pid, g.snapshot = campaign.sim, campaign.pid, campaign.snapshot
+        if not campaign.completed:
+            g.command('echo_finish')
+            campaign.completed = True
+        if g.client:
+            g.snapshot = g.client.snapshot or campaign.snapshot
+            player = g.current()
+            if not player or 'echo_aren' not in player['character']['lore']:
+                return
+        else:
+            campaign.snapshot = g.snapshot = g.sim.snapshot(g.pid)
+        campaign.save_attempted = True
+        g.save()
+    finally:
+        g.sim, g.pid, g.snapshot = trial, 'local', snapshot
+
+
+def leave(g):
+    """Restore the live room snapshot or the paused single-player simulation."""
+    if not isinstance(g.sim, EchoTrial):
+        return
+    campaign = g.echo_return
+    if g.sim.phase == 'won':
+        _complete(g)
+    g.set_orbit(False)
+    g.sim, g.pid = campaign.sim, campaign.pid
+    g.snapshot = (g.client.snapshot if g.client else None) or campaign.snapshot
+    if not campaign.completed:
+        g.command('echo_leave')
+    if g.sim:
+        g.snapshot = g.sim.snapshot(g.pid)
+    g.panel = None
+    g.reset_view(g.current())
+    g.tracked_objective, g.intros = campaign.objective, campaign.intros
+    g.camera.yaw, g.camera.pitch, g.camera.distance = campaign.camera
+    g.camera.boom_distance = g.camera.clear_distance = g.camera.distance
+    g.seen_event = g.snapshot['events'][-1]['id'] if g.snapshot['events'] else 0
+    g.story_key = 'echo'
+    g.echo_return = None
     g.ui.buttons.clear()
 
 
@@ -89,6 +163,8 @@ def activate(g):
 def sync(g):
     """Stop input as soon as the fixed step has reached a decision or result."""
     phase = g.sim.phase
+    if phase == 'won':
+        _complete(g)
     if phase == 'fight' or g.panel == 'echo_' + phase:
         return
     g.set_orbit(False)
@@ -103,22 +179,12 @@ def sync(g):
 
 def action(g, name):
     trial = g.sim
-    if name == 'echo_start' and g.state == 'menu':
-        start(g)
-    elif not isinstance(trial, EchoTrial):
+    if not isinstance(trial, EchoTrial):
         return
-    elif name == 'echo_exit':
-        g.set_orbit(False)
-        g.disconnect()
-        g.state = 'menu'
-        g.panel = None
-        g.hide_hud = False
-        g.snapshot = g.preview.snapshot()
-        g.ui.buttons.clear()
-    elif name == 'echo_select':
-        start(g, trial.element, trial.difficulty)
-    elif name == 'echo_retry':
-        start(g, trial.element, trial.difficulty)
+    if name == 'echo_exit':
+        leave(g)
+    elif name == 'echo_retry' and trial.phase == 'lost':
+        _attempt(g, trial.player['character'], trial.difficulty)
         if g.sim.begin():
             activate(g)
     elif name == 'echo_resume' and g.panel == 'echo_pause':
@@ -126,10 +192,6 @@ def action(g, name):
         g.ui.buttons.clear()
     elif name == 'echo_begin' and trial.phase == 'intro' and trial.begin():
         activate(g)
-    elif name == 'echo_difficulty' and trial.phase == 'intro':
-        start(g, trial.element, LEVELS[(LEVELS.index(trial.difficulty)+1) % len(LEVELS)])
-    elif name.startswith('echo_element:') and trial.phase == 'intro':
-        start(g, name.split(':')[1], trial.difficulty)
     elif name.startswith('echo_pick:') and trial.phase == 'choice':
         if trial.choose(int(name.split(':')[1])):
             activate(g)
@@ -159,18 +221,12 @@ def key(g, code, controls):
     elif g.panel == 'echo_intro':
         if code == pygame.K_RETURN:
             g.action('echo_begin')
-        elif pygame.K_1 <= code <= pygame.K_4:
-            g.action('echo_element:' + tuple(ELEMENTS)[code-pygame.K_1])
-        elif code in (pygame.K_RIGHT, pygame.K_LEFT):
-            order = tuple(ELEMENTS)
-            index = order.index(g.sim.element) + (1 if code == pygame.K_RIGHT else -1)
-            g.action('echo_element:' + order[index % len(order)])
     elif g.panel == 'echo_choice':
         if pygame.K_1 <= code <= pygame.K_3:
             g.action('echo_pick:' + str(code - pygame.K_1))
     elif g.panel:
         if code == pygame.K_RETURN:
-            g.action('echo_retry')
+            g.action('echo_exit' if g.panel == 'echo_won' else 'echo_retry')
     elif code == pygame.K_F4:
         g.hide_hud = not g.hide_hud
     elif code == controls['focus']:

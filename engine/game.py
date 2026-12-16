@@ -21,6 +21,8 @@ from world.combat import can_focus, choose_focus, imminent_hit
 from world.grove import GUARDIAN_ID, TITLE as GROVE_TITLE
 from world.moonwake import Moonwake
 from world import crossing, tidesong, starfall, gardens
+from world.campaign import Campaign
+from world import story, story_text
 from world.simulation import Simulation
 from world.terrain import archive_distance, biome,height
 from player.continuity import record_change
@@ -56,7 +58,6 @@ class Game:
         self.reach_at = -10.
         self.moon=None
         self.moon_paused=False
-        self.journey_after_create=self.start_solo
         self.pending_ending=None
         self.creation_hair=None
         self.ferry_chimes={}
@@ -73,6 +74,8 @@ class Game:
             if selected and self.profile is None:self.notify('Actief personage hersteld uit de personagelijst.')
             self.profile=selected
         except (OSError,ValueError) as e:self.roster_unavailable=True;self.notify(str(e),20)
+        self.pending_chapter = self.story_key = None
+        self.refresh_menu_chapter()
         self.state='menu';self.panel=None;self.panel_return='play';self.dialogue=None;self.running=True;self.smoke=smoke
         self.name_input=self.profile['name'] if self.profile else 'Wayfarer';self.code_input='';self.selected_element='fire';self.rebinding=None;self.client=None;self.server=None;self.sim=None;self.pid='local';self.room_code='';self.elapsed=0.;self.fps=0.;self.clock=pygame.time.Clock();self.accumulator=0.;self.send_timer=0.;self.autosave=0.;self.seen_event=0;self.net_generation=-1;self.render_players={};self.visual_angles={};self.mouse_orbit=False;self.debug=False
         self.visual_stride = {}
@@ -179,7 +182,6 @@ class Game:
 
     def restore_creation_screen(self):
         if not self.creation_return:
-            self.journey_after_create=self.start_solo
             self.state='menu'
             return
         state,panel,return_to,pid,snapshot,camera=self.creation_return
@@ -202,23 +204,50 @@ class Game:
                 remember(self.roster,previous)
             except ValueError as e:self.notify(str(e));return
             self.snapshot=self.sim.snapshot();self.profile=copy.deepcopy(self.current()['character'])
-            self.tracked_objective=self.default_objective(self.current())
+            self.tracked_objective='story'
         else:
             self.profile=copy.deepcopy(incoming);self.preview.players['preview']['character']=copy.deepcopy(incoming)
+            self.refresh_menu_chapter()
         self.panel='character';self.save();self.notify('Je speelt als '+self.profile['name'])
+
+    def refresh_menu_chapter(self):
+        self.menu_chapter = None
+        if self.profile:
+            try:
+                self.menu_chapter = story.current(load_world(self.notify) or {}, self.profile)
+            except (OSError,ValueError) as error:
+                self.notify(str(error), 15)
+
+    def follow_story(self, player):
+        key = story.current(self.snapshot, player['character'])
+        if key != self.story_key:
+            self.story_key = self.pending_chapter = key
+            self.tracked_objective = 'story'
+            self.save()
+        if self.pending_chapter and not self.dialogue and not self.panel and self.state=='play':
+            self.chapter_banner = (story.TITLES[key], story.LEADS[key], self.elapsed)
+            self.pending_chapter = None
 
     def start_solo(self):
         if not self.profile:self.state='create';return
         self.notice_time = 0.
         try:
             saved = load_world(self.notify)
-            self.sim = Simulation(saved, difficulty=self.settings['difficulty'])
+            self.sim = Campaign(saved, difficulty=self.settings['difficulty'])
             player = self.sim.add_player('local',self.profile)
         except (OSError,ValueError) as error:
             self.sim = None
             self.state = 'menu'
             self.notify(str(error),15)
             return
+        # Long staged activities resume at their latest safe checkpoint.
+        chapter = self.sim.chapter(player)
+        if chapter == 'gardens' and gardens.stage(self.profile):
+            x,z = gardens.arrival(self.profile,self.sim.day_time)
+            player.update(x=x,z=z,y=height(x,z))
+        elif chapter == 'starfall' and starfall.stage(self.profile):
+            x,z = starfall.checkpoint(self.profile)
+            player.update(x=x,z=z-2.45,y=height(x,z-2.45))
         self.pid = 'local'
         self.snapshot = self.sim.snapshot()
         self.room_code = ''
@@ -227,24 +256,13 @@ class Game:
         self.reset_view(player)
 
     def start_crossing(self):
-        if not self.profile:
-            self.journey_after_create=self.start_crossing
-            self.creation_hair=None
-            self.state='create'
+        p = self.current()
+        if self.state != 'play' or not p or not story.unlocked(self.snapshot,p['character'],'crossing'):
             return
-        from_title=self.state=='menu' or self.state=='create'
-        if from_title:self.start_solo()
-        p=self.current()
-        if not p:return
         self.tracked_objective='crossing'
         self.command('ferry_track',active=True)
         self.panel=None
         current=crossing.stage(p['character'])
-        if from_title:
-            x,z=crossing.point(current)
-            p.update(x=x+.9,z=z-2.85,y=height(x+.9,z-2.85),yaw=-.30,message_time=0.)
-            self.camera.reset(p)
-            self.camera.yaw=p['yaw']
         if current!='done' and crossing.nearby(p,crossing.point(current)):
             self.command('ferry_visit')
         else:
@@ -350,79 +368,18 @@ class Game:
         ground=standing_height(x,z,height(x,z)) if subject not in ('relic','bell') else height(x,z)
         return PortraitCamera(x,ground,z,yaw,self.renderer.aspect,self.elapsed,speaker=speaker,subject=subject,preview=preview)
     def start_moonwake(self):
-        if not self.profile:
-            self.journey_after_create=self.start_moonwake
-            self.creation_hair=None
-            self.state='create'
+        p = self.current()
+        if self.state != 'play' or not p or not story.unlocked(self.snapshot,p['character'],'moonwake'):
             return
-        from_title=self.state in ('menu','create')
-        if from_title:self.start_solo()
-        p=self.current()
-        if not p:return
         self.close_dialogue()
         self.panel=None
         self.tracked_objective='moonwake'
         self.command('tide_track',active=True)
-        x,z=tidesong.destination(p['character'],self.snapshot['quest'])
-        if from_title:
-            p.update(x=x-2.4,z=z+1.3,y=height(x-2.4,z+1.3),yaw=2.07,message_time=0.)
-            self.camera.reset(p)
-            self.camera.yaw=p['yaw']
+        x,z=objectives(self.snapshot,p['character'])['moonwake'].position
         if tidesong.near(p,(x,z)):
             self.command('tide_visit')
         else:
-            self.notify(tidesong.instruction(p['character'],self.snapshot['quest']))
-
-    def start_gardens(self):
-        self.start_solo()
-        if self.state == 'create':
-            self.journey_after_create = self.start_gardens
-            return
-        if not self.sim:return
-        player = self.current()
-        x, z = gardens.arrival(player['character'], self.sim.day_time)
-        player.update(x=x, z=z, y=height(x,z), yaw=0., message_time=0.)
-        self.camera.reset(player)
-        self.tracked_objective = 'gardens'
-        self.chapter_banner = (gardens.TITLE, 'Soravallei', self.elapsed)
-
-    def start_starfall(self):
-        self.start_solo()
-        if self.state == 'create':
-            self.journey_after_create = self.start_starfall
-            return
-        if not self.sim:return
-        player = self.current()
-        character = player['character']
-        x, z = starfall.checkpoint(character)
-        z -= 2.45
-        player.update(x=x, z=z, y=height(x, z), yaw=0., message_time=0.)
-        self.camera.reset(player)
-        self.tracked_objective = 'starfall'
-        self.chapter_banner = (starfall.TITLE, starfall.CHAPTERS[starfall.chapter(starfall.stage(character))], self.elapsed)
-
-    def start_beacon(self):
-        from world import beacon
-        self.start_solo()
-        if self.state=='create':
-            self.journey_after_create = self.start_beacon
-            return
-        if not self.sim:return
-        p=self.sim.players[self.pid]
-        x,z = beacon.DOCK if beacon.stage(p['character']) >= 3 else beacon.ORGAN
-        p.update(x=x,z=z-2.65,y=height(x,z-2.65),yaw=0.,message_time=0.)
-        self.camera.reset(p)
-        self.camera.yaw=0.
-        self.tracked_objective='beacon'
-        self.snapshot=self.sim.snapshot()
-
-    def start_lanterns(self):
-        self.start_solo()
-        if self.state=='create':
-            self.journey_after_create = self.start_lanterns
-            return
-        if not self.sim:return
-        self.panel='lanterns'
+            self.notify(objectives(self.snapshot,p['character'])['moonwake'].instruction)
 
     def moon_controls(self):
         keys,bind=pygame.key.get_pressed(),self.controls()
@@ -456,11 +413,6 @@ class Game:
             self.moon_scene.settle_look(dt,self.elapsed-self.last_look_at)
         self.moon_scene.prepare(flight,flight.time)
 
-    @staticmethod
-    def default_objective(p):
-        if p.get('tide_focus'):return 'moonwake'
-        return 'crossing' if p.get('ferry_focus') else 'story'
-
     def reset_view(self,p):
         self.previous_position = None
         self.reach_at = -10.
@@ -477,7 +429,9 @@ class Game:
         self.warned=set();self.intros=set()
         self.ferry_chimes.clear()
         self.pending_ending=None
-        self.tracked_objective=self.default_objective(p)
+        self.tracked_objective='story'
+        self.pending_chapter = None
+        self.story_key = story.current(self.snapshot,p['character']) if self.snapshot['quest'].get('campaign') else None
         self.chapter_banner = None
         self.focus_id=None
     def focused_enemy(self):
@@ -532,8 +486,8 @@ class Game:
         if kind == 'interact':
             self.reach_at = self.elapsed
         cmd={'type':kind,**args}
-        if self.client:self.client.send(cmd)
-        elif self.sim:self.sim.command(self.pid,cmd)
+        if self.sim:self.sim.command(self.pid,cmd)
+        elif self.client:self.client.send(cmd)
 
     def map_pin(self, player):
         return self.settings['map_pins'].get(player['character']['uid'])
@@ -563,8 +517,7 @@ class Game:
         if a.startswith('echo_'):
             echo_mode.action(self, a)
             return
-        if a=='ferry_start':self.start_crossing()
-        elif a=='ferry_hint' and self.dialogue and self.dialogue.get('scene')=='signal':
+        if a=='ferry_hint' and self.dialogue and self.dialogue.get('scene')=='signal':
             self.dialogue['hint']=True;self.audio.ferry('hint')
         elif a.startswith('ferry_answer:'):self.advance_dialogue(a.split(':',1)[1])
         elif a=='ferry_visit':
@@ -575,8 +528,6 @@ class Game:
                 self.dialogue={'speaker':'taro','name':'Naoufal','text':crossing.PAGES[result][0][1],'recalled':True}
         elif a=='haircut':self.cycle_hair()
         elif a=='moon_start':self.start_moonwake()
-        elif a=='star_start' and self.state=='menu':self.start_starfall()
-        elif a=='gardens_start' and self.state=='menu':self.start_gardens()
         elif a=='difficulty' and not self.client:
             levels = ('story','normal','expert')
             selected = levels[(levels.index(self.settings['difficulty']) + 1) % len(levels)]
@@ -588,8 +539,6 @@ class Game:
             self.panel = None
             self.hide_hud = False
             self.settings['lessons'][self.current()['character']['uid']] = 0
-        elif a=='beacon_start':self.start_beacon()
-        elif a=='lantern_start':self.start_lanterns()
         elif a=='tide_sail':self.advance_dialogue('sail')
         elif a=='moon_replay' and self.moon:self.command('moon_retry')
         elif a=='moon_skip' and self.moon:self.command('moon_skip')
@@ -611,13 +560,10 @@ class Game:
                 return
             if not self.profile:
                 self.profile=new_character(self.name_input,self.selected_element)
-                if self.journey_after_create == self.start_solo:
-                    self.settings['lessons'][self.profile['uid']] = 0
+                self.settings['lessons'][self.profile['uid']] = 0
                 if self.creation_hair:self.profile['haircut']=self.creation_hair
                 remember(self.roster,self.profile);self.save()
-            journey=self.journey_after_create
-            self.journey_after_create=self.start_solo
-            journey()
+            self.start_solo()
         elif a.startswith('element:'):self.selected_element=a.split(':')[1]
         elif a=='character':
             if self.profile:self.preview.players['preview']['character']=copy.deepcopy(self.profile);self.snapshot=self.preview.snapshot();self.pid='preview';self.state='play';self.panel='character';self.panel_return='menu'
@@ -627,11 +573,16 @@ class Game:
             self.panel=None;self.rebinding=None
             if self.panel_return=='menu':self.state='menu';self.pid='local';self.panel_return='play'
         elif a.startswith('panel:'):
+            section=a.split(':')[1]
+            if section in story.ORDER:
+                p=self.current()
+                if not p or not story.unlocked(self.snapshot,p['character'],section):
+                    return
             if a=='panel:roster':self.save()
             self.panel=a.split(':')[1]
         elif a=='leave':
             if not self.save():return
-            self.disconnect();self.state='menu';self.panel=None;self.pid='local';self.panel_return='play';self.preview.players['preview']['character']=copy.deepcopy(self.profile);self.snapshot=self.preview.snapshot()
+            self.disconnect();self.refresh_menu_chapter();self.state='menu';self.panel=None;self.pid='local';self.panel_return='play';self.preview.players['preview']['character']=copy.deepcopy(self.profile);self.snapshot=self.preview.snapshot()
         elif a=='host':self.host()
         elif a=='join':self.join(self.code_input.strip())
         elif a=='cancel_connect':self.disconnect();self.state='multiplayer'
@@ -905,7 +856,7 @@ class Game:
             node=event['node'];speaker=event['speaker'];lines=event['lines']
             name={'sena':'Reijer','shell':'De maanschelp','stone':'De luistersteen'}[speaker]
             self.dialogue=dict(tide=node,speaker=speaker,name=name,lines=lines,text=lines[0],index=0)
-            self.tracked_objective='moonwake'
+            self.tracked_objective='story'
             self.notice_time=0.;self.chapter_banner=None
             if speaker!='sena':self.audio.ferry('high')
         elif kind=='tide_response':
@@ -916,9 +867,9 @@ class Game:
                 self.audio.moon_event('call')
             else:
                 if event['node']=='report':
-                    self.tracked_objective='moonwake' if tidesong.stone_ready(p['character'],self.snapshot['quest']) else 'story'
+                    self.tracked_objective='story'
                     self.chapter_banner=('Het getijdenlied','Reijer heeft het antwoord van de maanwalvis opgetekend.',self.elapsed)
-                else:self.notify(tidesong.instruction(p['character'],self.snapshot['quest']))
+                else:self.notify(objectives(self.snapshot,p['character'])['moonwake'].instruction)
             self.save()
         elif kind=='tide_cancel':
             self.dialogue=None
@@ -938,10 +889,10 @@ class Game:
             if event['note']=='complete':self.save()
         elif kind=='tide_landed':
             self.state='play';self.moon=None;self.moon_paused=False;self.dialogue=None
-            self.camera.reset(p);self.tracked_objective='moonwake'
+            self.camera.reset(p);self.tracked_objective='story'
             if event['completed'] and tidesong.stage(p['character'])=='answer':
                 self.command('tide_visit')
-            else:self.notify(tidesong.instruction(p['character'],self.snapshot['quest']))
+            else:self.notify(objectives(self.snapshot,p['character'])['moonwake'].instruction)
 
     def handle_events(self,p):
         for event in self.snapshot['events']:
@@ -949,10 +900,14 @@ class Game:
             self.seen_event=event['id']
             if event['kind'] == 'hit' and event.get('player') == self.pid and not event.get('burn'):
                 self.hit_marker = .16
-            if event['kind'].startswith('tide_'):
+            if event['kind']=='echo_enter' and event['player']==self.pid:
+                if self.save() and echo_mode.enter(self):
+                    return
+                self.command('echo_leave')
+            elif event['kind'].startswith('tide_'):
                 self.tide_event(event,p)
             elif event['kind'] in ('star_checkpoint', 'star_begin') and event['player']==self.pid:
-                self.tracked_objective = 'starfall'
+                self.tracked_objective = 'story'
                 self.chapter_banner = None
                 self.audio.event(event, p)
                 if event['kind'] == 'star_checkpoint':
@@ -961,12 +916,12 @@ class Game:
                         self.notify('De sterrenpost voltooid   ·   180 XP   ·   3 relieken', 6.)
                     self.save()
             elif event['kind']=='gardens_checkpoint' and event['player']==self.pid:
-                self.tracked_objective = 'gardens'
+                self.tracked_objective = 'story'
                 self.chapter_banner = None
                 self.audio.event(event,p)
                 self.save()
             elif event['kind']=='beacon_checkpoint' and event['player']==self.pid:
-                self.tracked_objective='beacon'
+                self.tracked_objective='story'
                 if event['stage']==3:
                     from world.beacon import DOCK
                     self.camera.yaw=math.atan2(DOCK[0]-p['x'], DOCK[1]-p['z'])
@@ -974,19 +929,20 @@ class Game:
             elif event['kind']=='lantern_checkpoint' and event['player']==self.pid:
                 self.audio.event(event, p)
                 if event['progress']==1:
-                    self.tracked_objective='lanterns'
+                    self.tracked_objective='story'
                     self.command('ferry_track',active=False)
                     self.command('tide_track',active=False)
                 elif event['progress']==4 and self.tracked_objective=='lanterns':
                     self.tracked_objective='story'
                 self.save()
             elif event['kind']=='ending':
+                if self.client and not story.unlocked(self.snapshot,p['character'],'rift'):
+                    continue
                 result=crossing.ending(p['character'])
                 sound={'watch':'Vanuit Haven klinkt de nachtveer. Eén lage slag. Nahl heft zijn hoofd.',
                        'names':'Over het water komen de kleine lampjes uit Haven. Nahl leest de namen één voor één.'}.get(result,'Bij de drie heiligdommen klinken stemmen terug.')
-                if event.get('tidesong'):
-                    words='Je zingt de lage toon. Uit de kloof komt een tweede, aarzelend en hoger. Nahl zet de kruik op de grond. “Zo floot mijn zusje als ik te laat thuiskwam.” Hij maakt het deksel los. '+sound
-                else:words='Je zegt zijn naam. Nahl draait zich om, alsof er iemand aan de deur klopt. “Ik dacht dat ik ze allemaal moest dragen.” '+sound+' Voor het eerst wacht hij tot ze zijn uitgesproken.'
+                opening = 'Je zingt de lage toon. Nahl antwoordt. ' if event.get('tidesong') else 'Je noemt hem bij zijn naam. '
+                words=opening+sound+' '+story_text.NAHL
                 ending={'name':'Nahl','text':words}
                 if self.state=='moonwake':self.pending_ending=ending
                 else:self.dialogue=ending
@@ -998,7 +954,7 @@ class Game:
                     scene=event['scene']
                     pages=() if scene in ('signal','wreck') else crossing.scene_pages(scene,self.snapshot['quest'],self.snapshot['archive'],p['character'])
                     self.dialogue={'scene':scene,'pages':pages,'index':0}
-                    self.tracked_objective='crossing'
+                    self.tracked_objective='story'
                     self.notice_time=0.;self.chapter_banner=None
                 elif event['kind']=='ferry_sound':
                     self.ferry_chimes[event['tone']]=self.elapsed
@@ -1038,6 +994,8 @@ class Game:
                 if event['player']==self.pid:
                     self.chapter_banner=(event['title'],event['subtitle'],self.elapsed)
             elif event['kind'] in ('archive_title','banner'):
+                if event['kind']=='archive_title' and not story.unlocked(self.snapshot,p['character'],'archive'):
+                    continue
                 visible=event.get('player')==self.pid or (
                     'x' in event and math.hypot(event['x']-p['x'],event['z']-p['z'])<37)
                 if visible:
@@ -1110,7 +1068,11 @@ class Game:
                 self.pid=self.client.pid;self.snapshot=self.client.snapshot;self.state='play';self.panel=None;self.panel_return='play';self.reset_view(self.current());self.seen_event=self.snapshot['events'][-1]['id'] if self.snapshot['events'] else 0;self.net_generation=-1
         if self.state=='play' and self.panel_return=='play':
             inp=self.movement_input()
-            if self.client:
+            if isinstance(self.sim,EchoTrial) and self.client and self.client.error:
+                echo_mode.leave(self)
+                self.connection_lost()
+                return
+            if self.client and not isinstance(self.sim,EchoTrial):
                 while True:
                     try:reply=self.client.updates.get_nowait()
                     except queue.Empty:break
@@ -1157,6 +1119,9 @@ class Game:
                         self.tracked_objective = 'story'
                 self.handle_events(p)
                 if not trial:
+                    if isinstance(self.sim, EchoTrial):return
+                    if self.snapshot['quest'].get('campaign'):
+                        self.follow_story(p)
                     if self.profile != p['character']:
                         self.profile = copy.deepcopy(p['character'])
                     self.autosave+=dt
@@ -1173,13 +1138,13 @@ class Game:
                     self.close_dialogue()
                 if self.dialogue and (self.dialogue.get('scene') or self.dialogue.get('tide')) and p['hp']<=0:self.close_dialogue()
                 if not trial and self.pending_switch==self.profile['uid']:
-                    self.pending_switch=None;self.panel='character';self.tracked_objective=self.default_objective(p);self.save();self.notify('Je speelt als '+self.profile['name'])
+                    self.pending_switch=None;self.panel='character';self.tracked_objective='story';self.save();self.notify('Je speelt als '+self.profile['name'])
                 if not trial and self.autosave>=8:self.save();self.autosave=0
                 # Smooth presentation of authoritative player snapshots.
                 drawn = dict(p)
-                if not self.client:
+                if not self.client or trial:
                     drawn['x'], drawn['y'], drawn['z'] = self.visual_position(p)
-                if self.client:
+                if self.client and not trial:
                     for pl in self.snapshot['players']:
                         if pl['id']==p['id'] and self.predicted:
                             self.render_players[pl['id']]=list(self.predicted[:3]);continue
@@ -1201,11 +1166,12 @@ class Game:
                 boss=next((e for e in self.snapshot['enemies'] if e['hp']>0 and e['kind'] in ('boss','final') and math.hypot(e['x']-p['x'],e['z']-p['z'])<27),None)
                 self.renderer.update_weather(self.snapshot, self.camera)
                 self.audio.update_landscape(drawn, self.camera.yaw, dt, bool(boss or self.panel or self.dialogue), self.renderer.weather)
+                active = self.story_key if self.tracked_objective=='story' else self.tracked_objective
                 if trial:
                     self.audio.update('boss' if self.sim.phase == 'fight' else 'starfall')
-                elif (self.dialogue and (self.dialogue.get('scene') or 'river' in self.dialogue or self.dialogue.get('tide'))) or (self.tracked_objective in ('crossing','moonwake') and math.hypot(p['x']-16,p['z']-16)<38):
+                elif (self.dialogue and (self.dialogue.get('scene') or 'river' in self.dialogue or self.dialogue.get('tide'))) or (active in ('crossing','moonwake') and math.hypot(p['x']-16,p['z']-16)<38):
                     self.audio.update('crossing')
-                elif self.tracked_objective=='starfall' and starfall.close(p,(-33.,119.),76):
+                elif active=='starfall' and starfall.close(p,(-33.,119.),76):
                     self.audio.update('starfall')
                 elif boss:
                     self.audio.update('archive_boss' if boss['id']==KEEPER_ID else 'boss')
@@ -1223,7 +1189,7 @@ class Game:
         self.effects.update(dt)
     def visual_position(self, player):
         current = (player['x'], player['y'], player['z'])
-        if self.client:
+        if self.client and not isinstance(self.sim, EchoTrial):
             return self.render_players.get(player['id'], current)
         if self.previous_position is None or math.dist(current, self.previous_position) > 1.5:
             return current
@@ -1254,7 +1220,7 @@ class Game:
                 pos = self.visual_position(pl)
                 old=self.visual_angles.get(pl['id'],pl['yaw']);delta=(pl['yaw']-old+math.pi)%math.tau-math.pi
                 angle=old+delta*(1-math.exp(-19*dt));self.visual_angles[pl['id']]=angle
-                ahead=min(.06,max(0,time.monotonic()-self.client.received_at)) if self.client else self.accumulator
+                ahead=min(.06,max(0,time.monotonic()-self.client.received_at)) if self.client and not isinstance(self.sim, EchoTrial) else self.accumulator
                 anim=max(0,pl.get('anim',0)-ahead);gait=pl.get('gait',0)+ahead*11*pl.get('stride',0.)**.68
                 stride = pl.get('stride',0.) if pl.get('moving') else 0.
                 prev_stride = self.visual_stride.get(pl['id'],stride)

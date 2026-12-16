@@ -182,7 +182,7 @@ def chapter(ui,g):
     controls(ui,g,f)
 
 
-def journal(ui,g,c,quest):
+def journal(ui,g,c,objective):
     ui.surface.fill((12,29,37,248))
     spaced(ui,'DAGBOEK  /  LANTERN HAVEN',78,65,13,GOLD)
     ui.text('Het getijdenlied',73,100,58,PAPER,True)
@@ -195,7 +195,7 @@ def journal(ui,g,c,quest):
         emblem(ui.surface,95,y+13,9,GOLD if i<=index else PALE)
         ui.text(label,129,y,24,PAPER if i<=index else PALE,True)
     spaced(ui,'VOLGENDE BESTEMMING',660,249,13,GOLD)
-    ui.wrap(tidesong.instruction(c,quest),660,292,470,24,PAPER,1.33)
+    ui.wrap(objective.instruction,660,292,470,24,PAPER,1.33)
     if c.get('moonwake_best'):
         ui.text('Beste vlucht  ·  '+str(c['moonwake_best']),660,431,18,MINT)
     primary(ui,(659,548,344,49),'Volg op het kompas','track:moonwake')

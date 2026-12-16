@@ -1,4 +1,4 @@
-"""Solo arena screens, combat radar and wave goals."""
+"""Aren's closing chapter, combat radar and wave goals."""
 import math
 import pygame
 from config import ELEMENTS
@@ -7,6 +7,7 @@ from player.progression import max_hp
 from ui.insignia import ELEMENT_NAMES, stamp
 from ui.moonwake import washes, primary, spaced, GOLD, PAPER, MINT, PALE
 from world.echo import CENTER, RADIUS, POOL_RADIUS, BOSS_ID, ECLIPSE_RADIUS
+from world.story_text import AREN, ENDING
 
 NIGHT = (9, 20, 33)
 CORAL = (255, 139, 110)
@@ -28,45 +29,29 @@ def seal(s, x, y, radius, pigment=GOLD):
     pygame.draw.circle(s, NIGHT, (x+radius//5,y-radius//7), round(radius*.5))
 
 
-def entry(ui):
-    r = pygame.Rect(935, 55, 279, 76)
-    hover = r.collidepoint(ui.mouse)
-    pygame.draw.rect(ui.surface, (27,46,57,249) if hover else (*NIGHT,234), r, border_radius=5)
-    pygame.draw.rect(ui.surface, GOLD if hover else (*GOLD,168), r, 1, border_radius=5)
-    seal(ui.surface, r.x+41,r.centery,23)
-    spaced(ui, 'SOLOARENA', r.x+83, r.y+11, 12, GOLD)
-    ui.text('De Echokring',r.x+82,r.y+30,24,PAPER,True)
-    ui.buttons.append((r,'echo_start',True))
-
-
 def intro(ui,g):
     s, trial = ui.surface, g.sim
+    c = trial.player['character']
     s.blit(washes(ui)[0], (0,0))
     seal(s,90,90,22)
-    spaced(ui,'ARENA   /   SOLO',130,80,15,GOLD,3)
-    ui.text('De Echokring',65,133,58,PAPER,True)
-    ui.text('Vier golven. Eén leven.',70,226,25,GOLD,True)
-    ui.wrap('Versla de geesten en kies tussen de golven een kracht. In de laatste ronde wacht Aren, de Echowachter.',71,272,415,19,PAPER,1.42)
-    spaced(ui,'KIES JE ELEMENT',71,372,13,PALE,2)
-    for index,(el,item) in enumerate(ELEMENTS.items()):
-        r = pygame.Rect(70+index*108,402,98,97)
-        chosen = el == trial.element
-        hot = r.collidepoint(ui.mouse)
-        color = item['color']
-        pygame.draw.rect(s,(31,53,61,237) if hot or chosen else (*NIGHT,200),r,border_radius=5)
-        pygame.draw.rect(s,color if hot or chosen else (*PALE,100),r,2 if chosen else 1,border_radius=5)
-        stamp(s,el,(r.centerx,r.y+36),38,color)
-        ui.text(str(index+1),r.x+8,r.y+6,12,PALE)
-        ui.text(ELEMENT_NAMES[el],r.centerx,r.y+64,17,PAPER if chosen else PALE,center=True)
-        ui.buttons.append((r,'echo_element:'+el,True))
-    ui.wrap(ELEMENTS[trial.element]['description'],71,517,418,17,PAPER,1.35)
+    spaced(ui,'STERRENWACHT   /   FINALE',130,80,15,GOLD,3)
+    ui.text('De Echokring',65,127,58,PAPER,True)
+    ui.wrap('“'+AREN+'”',71,221,397,21,PAPER,1.4)
+    ui.panel((70,387,422,88),208)
+    color = ELEMENTS[trial.element]['color']
+    pygame.draw.circle(s,color,(114,431),28,1)
+    stamp(s,trial.element,(114,431),36,color)
+    ui.fitted(c['name'],162,398,311,23,PAPER,True)
+    ui.text(f"{ELEMENT_NAMES[trial.element]}   ·   Niveau {c['level']}   ·   {DIFFICULTY[trial.difficulty]}",
+            162,436,16,PALE)
+    ui.text('Vier golven. Eén leven.',70,496,24,GOLD,True)
+    ui.wrap('Je betreedt de kring alleen. Kies na elke golf een kracht om Aren te bevrijden.',71,536,425,17,PAPER,1.35)
     record = g.echo_scores.get(record_key(trial))
-    label = f'Record   {record[0]} pt   ·   {clock(record[1]/1000)}' if record else 'Nog geen overwinning'
-    ui.button(DIFFICULTY[trial.difficulty]+'   ›',(70,583,144,38),'echo_difficulty')
-    ui.fitted(label,234,594,270,16,GOLD)
+    if record:
+        ui.text(f'Record   {record[0]} pt   ·   {clock(record[1]/1000)}',71,606,16,MINT)
     primary(ui,(70,645,289,54),'Betreed de kring   ·   Enter','echo_begin')
     ui.button('Terug',(374,645,118,54),'echo_exit')
-    ui.text('Je personages en verhaal blijven ongewijzigd.',71,729,15,PALE)
+    ui.text('Je kunt de proef bij de Sterrenwacht opnieuw doen.',71,729,15,PALE)
 
 
 def choices(ui,g):
@@ -93,7 +78,7 @@ def choices(ui,g):
     p = g.current()
     ui.text(f'Leven   {math.ceil(p["hp"])} / {max_hp(p["character"])}     ·     Energie wordt aangevuld',
             640,642,18,PALE,center=True)
-    ui.button('Stoppen',(567,706,146,40),'echo_exit')
+    ui.button('Terug naar de Sterrenwacht',(493,706,294,40),'echo_exit')
 
 
 def summary(ui,g):
@@ -102,24 +87,29 @@ def summary(ui,g):
     ui.overlay()
     ui.panel((344,104,592,596),246)
     seal(ui.surface,640,173,32)
-    title = 'Pauze' if paused else ('De kring is vrij' if won else 'De kring is gebroken')
-    ui.text(title,640,223,40,PAPER,True,True)
+    if won:
+        ui.text('Aren is vrij',640,219,40,PAPER,True,True)
+        ui.wrap('“'+ENDING+'”',396,292,488,21,PAPER,1.4)
+        ui.line(396,451,488)
+        ui.text(f'{trial.score} pt     ·     {clock(trial.elapsed)}',640,472,28,GOLD,True,True)
+        subtitle = 'Nieuw persoonlijk record' if g.echo_best else 'De vier golven zijn verstild.'
+        ui.text(subtitle,640,523,17,MINT,center=True)
+        primary(ui,(436,587,408,52),'Terug naar de Sterrenwacht   ·   Enter','echo_exit')
+        return
+    ui.text('Pauze' if paused else 'De kring is gebroken',640,223,40,PAPER,True,True)
     ui.text(f'{ELEMENT_NAMES[trial.element]}   ·   {DIFFICULTY[trial.difficulty]}   ·   Golf {trial.wave} van 4',
             640,289,18,PALE,center=True)
     ui.line(412,338,456)
     ui.text(str(trial.score)+' pt',640,352,37,GOLD,True,True)
     ui.text(f'{trial.kills} geesten verslagen     /     {clock(trial.elapsed)}',640,415,19,PAPER,center=True)
-    if won and g.echo_best:
-        subtitle = 'Nieuw persoonlijk record'
-    elif trial.taken:
+    if trial.taken:
         subtitle = '   ·   '.join(trial.taken)
     else:
         subtitle = 'De groene cirkel herstelt je leven en energie.'
     ui.fitted(subtitle,640,460,526,17,MINT,center=True)
     primary(ui,(436,517,408,52),'Verder spelen' if paused else 'Opnieuw   ·   Enter',
             'echo_resume' if paused else 'echo_retry')
-    ui.button('Kies element',(436,588,197,47),'echo_select')
-    ui.button('Hoofdmenu',(647,588,197,47),'echo_exit')
+    ui.button('Terug naar de Sterrenwacht',(436,588,408,47),'echo_exit')
 
 
 def draw(ui,g,snap,p):

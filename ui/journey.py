@@ -4,6 +4,8 @@ import pygame
 from config import ELEMENTS, ROBE_STYLES
 from player.progression import ELEMENT_BRANCHES, max_hp, needed
 from world.combat import combo_stage
+from world import story
+from ui import campaign
 from world.elements import DURATIONS
 from world.rewards import ITEM_LIMIT
 from ui.insignia import PAPER, GOLD, MINT, MUTED, ELEMENT_NAMES, stamp
@@ -16,23 +18,30 @@ FIELD = {'fire':'Vuurveld', 'water':'Getijdegolf', 'earth':'Aardemuur', 'air':'D
 def pause(ui, g, c, objective):
     ui.title('Samen op reis' if g.client else 'Avontuur voor één speler',
              'Reismenu', 'De wereld blijft in beweging.' if g.client else 'De game staat op pauze.')
-    for x,label in ((90,'SPELEN'),(456,'MIJN REIS'),(822,'HOOFDSTUKKEN')):
+    for x,label in ((90,'SPELEN'),(456,'MIJN REIS'),(822,'HET VERHAAL')):
         ui.text(label,x,239,14,GOLD)
     actions = (
-        (('Verder spelen','close'),('Personage','panel:character'),('Uitleg en besturing','tutorial'),
+        (('Verder spelen','close'),('Uitleg en besturing','tutorial'),
          ('Instellingen','panel:settings'),('Groep en kamercode','panel:room'),('Opslaan en naar hoofdmenu','leave')),
-        (('Dagboek','panel:journal'),('Wereldatlas','panel:map'),('Inventaris','panel:inventory'),
-         ('Vaardigheden','panel:skills'),('Sky Trails','panel:sky'),('Inscripties','panel:records')),
-        (('De watertuinen','panel:gardens'),('De sterrenpost','panel:starfall'),('Volg het getijdenlied','moon_start'),
-         ('De laatste overtocht','panel:crossing'),('Het lichtspoor','panel:lanterns'),('Het mistbaken','panel:beacon')),
+        (('Personage','panel:character'),('Wereldatlas','panel:map'),('Inventaris','panel:inventory'),
+         ('Vaardigheden','panel:skills'),('Inscripties','panel:records')),
     )
     for column,items in enumerate(actions):
         for row,(label,action) in enumerate(items):
             ui.button(label,(90+column*366,274+row*57,336,46),action,
                       active=action!='panel:room' or bool(g.room_code),accent=action=='close')
+    if story.unlocked(g.snapshot,c,'sky'):
+        ui.button('Sky Trails',(456,559,336,46),'panel:sky')
+    key = story.current(g.snapshot,c)
+    ui.panel((822,274,336,331))
+    stamp(ui.surface,campaign.ICONS[key.split(':')[0]],(990,329),54,GOLD)
+    ui.text(campaign.chapter_label(key),990,373,14,GOLD,center=True)
+    ui.fitted(story.TITLES[key],990,405,295,26,PAPER,True,True)
+    ui.wrap(story.LEADS[key],846,457,291,17,MUTED,1.3)
+    ui.button('Reisdagboek openen',(846,541,287,43),'panel:journal',accent=True)
     ui.line(90,645,1068)
     ui.text('JE VOLGT',90,669,14,GOLD)
-    ui.text(objective.title,90,694,24,PAPER,True)
+    ui.fitted(objective.title,90,694,339,24,PAPER,True)
     ui.wrap(objective.instruction,450,676,540,17)
 
 

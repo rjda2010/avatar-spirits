@@ -2,7 +2,6 @@
 import argparse
 import copy
 import math
-import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -14,6 +13,7 @@ import numpy as np
 import pygame
 import engine.game as game_module
 import player.progression as progression
+from tests.campaign_checkpoint import save_checkpoint
 from world.moonwake import MOONCALF, PEARLS
 from world import tidesong
 
@@ -23,11 +23,9 @@ def play(captures=None,legacy=False):
     with tempfile.TemporaryDirectory(prefix='moonwake-') as tmp:
         root=Path(tmp)
         (root/'saves').mkdir()
-        if legacy:
-            for name in ('character.json','characters.json','world.json'):
-                shutil.copyfile(game_module.ROOT/'saves'/name,root/'saves'/name)
         with patch.object(game_module,'ROOT',root),patch.object(progression,'SAVE_DIR',root/'saves'):
             g=game_module.Game(smoke=True)
+            g.window.hide()
             timings=[]
             dt=1/30
             def frame(still=None):
@@ -73,21 +71,25 @@ def play(captures=None,legacy=False):
             try:
                 g.update(dt)
                 frame('moonwake-title')
-                click('moon_start')
+                click('play')
+                assert g.state=='create'
+                g.name_input='Wayfarer'
+                click('element:air')
+                click('create')
+                assert g.state=='play' and g.profile['element']=='air'
+                save_checkpoint(g,'moonwake',legacy)
+                click('play')
+                g.update(dt)
+                assert g.story_key=='moonwake'
+                walk(tidesong.sena_position(g.current()['character']))
+                interact()
                 if legacy:
-                    g.update(dt)
                     assert MOONCALF in g.current()['character']['lore']
                     record=g.current()['character']['moonwake_best']
                     finish('invite');walk(tidesong.SHELL);interact();reunion()
                     assert progression.load_profile()['moonwake_best']==record
-                    print('Verified existing save, direct homecoming, in-world return to Reijer, original score',record,flush=True)
+                    print('Verified legacy checkpoint, direct homecoming, in-world return to Reijer, original score',record,flush=True)
                     return
-                assert g.state=='create'
-                g.name_input='Wayfarer'
-                g.action('element:air')
-                g.action('create')
-                assert g.state=='play' and g.profile['element']=='air'
-                g.update(dt)
                 frame('moonwake-sena');finish('invite')
                 walk(tidesong.SHELL);interact()
                 frame('moonwake-shell');finish('sail')
@@ -172,8 +174,9 @@ def play(captures=None,legacy=False):
                 assert any(e['kind']=='counterstrike' for e in g.snapshot['events'])
                 before=copy.deepcopy(g.sim.persistent())
                 departure_time = g.sim.time
-                g.action('panel:pause')
-                click('moon_start')
+                key(g.controls()['journal'])
+                click('panel:moonwake')
+                click('track:moonwake')
                 # Follow the lane around the well and the riverside tree.
                 walk((15.,14.))
                 walk((31.,7.))
@@ -190,7 +193,8 @@ def play(captures=None,legacy=False):
                 assert math.isclose(after.pop('day_time'), expected_day, abs_tol=1e-8)
                 assert g.state=='play' and after==before
                 g.action('leave')
-                g.start_solo()
+                click('play')
+                assert g.story_key=='gardens'
                 assert MOONCALF in g.current()['character']['lore']
                 print('Verified menu, creation, SDL input, pause, ending, return, persistent reward, focus and counterstrike.')
                 print('Culled and full campaign frame, mean channel difference',round(float(diff.mean()),4),flush=True)

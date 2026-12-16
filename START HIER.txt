@@ -2,9 +2,11 @@ Pak de hele ZIP uit in een korte map, bijvoorbeeld C:\Users\<jouw naam>\Games. E
 Windows (64-bit): dubbelklik op Launch Spirits.exe of Launch Spirits.bat. Installeer zo nodig Python 3.11, 3.12 of 3.13 met de Python Launcher. De eerste start installeert de pakketten via internet.
 Mac: open Launch Spirits.command.
 
-De watertuinen • 1.11.1
+Het verhaal van de vier naties • 1.12.0
 
-Kies De watertuinen in het hoofdmenu en praat met Nima via E. Open de tuin via Esc → De watertuinen om de stroom en de stand van de sluizen te bekijken. Volg op het kompas wijst je naar de volgende stap.
+Kies Reis beginnen of Reis hervatten. Praat bij een nieuwe reis met Reijer in Haven via E. Open J voor je reisdagboek en volg het gouden hoofdstuk. De 19 hoofdstukken gaan één voor één open. Als je een oude save hebt, tellen afgeronde opdrachten mee zodra je ze in het verhaal bereikt.
+
+Na Nahl wijst Reijer de weg naar het Archief. Lees daar de laatste bladzijde en ga naar de gouden poort bij de Sterrenwacht. De laatste proef tegen Aren speel je alleen met je eigen personage, ook in een kamer.
 
 Met F1 open en sluit je de korte uitleg. Loop met WASD, sprint met linker Ctrl en spring met de spatiebalk. Houd de rechtermuisknop ingedrukt om rond te kijken. Open K voor de technieken en combinaties van jouw element. Met J open je het dagboek, met M de atlas en met I je tas.
 

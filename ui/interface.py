@@ -7,20 +7,19 @@ from world.archive import KEEPER_ID, PHASES, can_wear_mantle, distance_to
 from world.combat import imminent_hit, in_perfect_window
 from world.grove import GUARDIAN_ID, TITLE as GROVE_TITLE
 from world.flight import COURSES, at_launch, has_glider, medal
-from world.objectives import LANDMARK_BY_ID, SHRINES, Objective, bearing_offset, objectives
-from world.terrain import collectible_available, LORE, LANDMARKS, ATLAS_LANDMARKS, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
-from ui import atlas, journey, echo
+from world.objectives import Objective, bearing_offset, objectives
+from world.terrain import collectible_available, LORE, ARCHIVE, ARCHIVE_ARENA, ARCHIVE_BELLS, ARCHIVE_CACHE, archive_distance, height, biome
+from ui import atlas, campaign, journey, echo
 from ui.insignia import ELEMENT_NAMES, stamp
 from ui import star_journal
 from ui import beacon as beacon_ui
 from ui import key_labels, moonwake, crossing as ferry_ui, lantern_journal
-from world import crossing, tidesong, lanterns, gardens
+from world import crossing, gardens, story as route
 
 INK=(231,235,222);MUTED=(163,188,185);GOLD=(224,192,121);DARK=(12,28,34,235)
 class Interface:
     def __init__(self,w=1280,h=800):
         self.w=w;self.h=h;self.surface=pygame.Surface((w,h),pygame.SRCALPHA);self.buttons=[];self.fonts={};self.mouse=(0,0)
-        self.atlas_terrain=None
         self.labels = {}
     def font(self,size,serif=False):
         key=(size,serif)
@@ -105,14 +104,16 @@ class Interface:
         elif g.state=='play' and p:
             choices = objectives(snap, p['character'], g.map_pin(p))
             selected = g.tracked_objective if g.tracked_objective in choices else 'story'
-            if g.dialogue and not g.panel:
+            if g.panel in campaign.DETAILS and not route.unlocked(snap,p['character'],g.panel):
+                self.page(g,p,snap,choices,selected,view='journal')
+            elif g.dialogue and not g.panel:
                 ferry_ui.scene(self,g,p)
             elif g.panel=='character':
                 ferry_ui.character(self,g,p['character'])
             elif g.panel=='crossing':
                 ferry_ui.journal(self,g,p['character'])
             elif g.panel=='moonwake':
-                moonwake.journal(self,g,p['character'],snap['quest'])
+                moonwake.journal(self,g,p['character'],choices['moonwake'])
             elif g.panel=='gardens':
                 from ui import garden_journal
                 garden_journal.draw(self,g,p,choices['gardens'])
@@ -124,7 +125,7 @@ class Interface:
                 lantern_journal.journal(self, p['character'], key_labels(g.settings['controls'], 'interact'))
             else:
                 if not g.panel and not g.hide_hud:
-                    self.hud(g,snap,p,self.flight_objective(p) or choices[selected])
+                    self.hud(g,snap,p,self.flight_objective(p) or choices[selected],selected)
                 if g.panel:
                     self.buttons.clear()
                     self.page(g,p,snap,choices,selected)
@@ -169,7 +170,7 @@ class Interface:
         elif not g.profile:
             self.text('Maak eerst een personage aan via Reis beginnen.',80,657,18,GOLD)
         self.button('Terug',(80,704,200,38),'back')
-    def hud(self,g,s,p,objective):
+    def hud(self,g,s,p,objective,selected=None):
         controls=g.settings['controls']
         c = p['character']
         el = c['element']
@@ -182,20 +183,21 @@ class Interface:
         self.text(f"{ELEMENT_NAMES[el].upper()}   ·   LV {c['level']}",103,63,13,color)
         self.text(f"{math.ceil(p['hp'])} / {hp}",275,62,13,INK,center=True)
         self.bar(44,95,270,7,p['hp']/hp,(244,118,100))
-        in_archive=archive_distance(p['x'],p['z'])<33
+        in_archive=archive_distance(p['x'],p['z'])<33 and route.unlocked(s,c,'archive')
+        active = route.current(s,c) if selected=='story' else selected
         if 'echo' in s:
             echo.hud(self,g,s,p)
         else:
             self.bar(44,107,270,3,1 if c['level']==50 else c['xp']/needed(c['level']),GOLD)
-            self.objective_card(g,p,objective)
+            self.objective_card(g,p,objective,active if selected=='story' and not p['sky_run'] else None)
             self.minimap(s,p,g,objective)
             self.compass(g.camera.yaw,p,objective)
-            zone=ARCHIVE['name'] if in_archive else next((lm['name'] for lm in LANDMARKS if math.hypot(p['x']-lm['x'],p['z']-lm['z'])<23),{'earth':'Jadeheart Wilds','fire':'The Ashen Reach','water':'Mirrorwater Tundra','air':'The High Sanctuaries'}[biome(p['x'],p['z'])])
-            if math.hypot(p['x']+45, p['z']-166)<28:
+            zone=ARCHIVE['name'] if in_archive else next((lm['name'] for lm in atlas.visible_landmarks(s,c) if math.hypot(p['x']-lm['x'],p['z']-lm['z'])<23),{'earth':'Jadeheart Wilds','fire':'The Ashen Reach','water':'Mirrorwater Tundra','air':'The High Sanctuaries'}[biome(p['x'],p['z'])])
+            if math.hypot(p['x']+45, p['z']-166)<28 and route.unlocked(s,c,'starfall'):
                 zone = 'De sterrenwacht'
-            elif math.hypot(p['x']+16,p['z']-67)<19:
+            elif math.hypot(p['x']+16,p['z']-67)<19 and route.unlocked(s,c,'starfall'):
                 zone = 'De koperen weide'
-            if gardens.nearby(p,gardens.VALLEY,34):
+            if gardens.nearby(p,gardens.VALLEY,34) and route.unlocked(s,c,'gardens'):
                 zone='Soravallei'
             self.caption(zone,640,60,18,INK,True)
             if g.settings.get('weather',True) and hasattr(g.renderer,'weather') and not p['sky_run']:
@@ -223,7 +225,7 @@ class Interface:
                     self.caption('Bevroren',x,y-24,13,(153,227,255))
                 elif enemy.get('slow',0)>0:
                     self.caption('Vertraagd',x,y-24,13,(153,227,255))
-        for npc in crossing.cast(c):
+        for npc in ferry_ui.witnesses(s,c):
             if math.hypot(npc['x']-p['x'],npc['z']-p['z'])<16:
                 pos=g.camera.project(npc['x'],height(npc['x'],npc['z'])+3.65,npc['z'],1280,800)
                 if pos:self.caption(npc['name'],pos[0],pos[1],15,INK)
@@ -240,7 +242,7 @@ class Interface:
                 pos=g.camera.project(n['x'],n['y'],n['z'],1280,800)
                 if pos:self.caption(n['text'],*pos,20,n['color'])
         if p['message_time']>0 and not ('echo' in s and g.sim.eclipse):
-            y = 179 if 'star_until' in p or g.tracked_objective == 'starfall' else 105
+            y = 179 if 'star_until' in p or active == 'starfall' else 105
             self.panel((350,y,580,66),215)
             self.wrap(p['message'],369,y+10,543,16,INK,1.3)
         if p['hp']<=0:
@@ -249,19 +251,21 @@ class Interface:
         elif not g.dialogue and not g.panel and 'echo' not in s:
             if in_archive:self.archive_prompt(s,p,controls['interact'].upper())
             self.flight_hud(g,s,p)
-            if objective.title in (crossing.TITLE,tidesong.TITLE) and not p['gliding'] and not p.get('ferry_trip'):
+            if active in ('crossing','moonwake','rift') and objective.position and not p['gliding'] and not p.get('ferry_trip'):
                 tx,tz=objective.position
                 if not crossing.nearby(p,(tx,tz),4.5):
                     screen=g.camera.project(tx,height(tx,tz)+4.,tz,self.w,self.h)
                     if screen and 62<screen[0]<1220 and 95<screen[1]<601:
                         self.objective_marker(*screen,9)
-            if g.tracked_objective == 'starfall' or 'star_until' in p:
+            if (active == 'starfall' or 'star_until' in p) and route.unlocked(s,c,'starfall'):
                 star_journal.hud(self,g,p,s)
-            beacon_ui.signals(self,g,s,p)
-            if gardens.nearby(p,gardens.VALLEY,44.):
+            if route.unlocked(s,c,'beacon'):
+                beacon_ui.signals(self,g,s,p)
+            in_gardens = gardens.nearby(p,gardens.VALLEY,44.) and route.unlocked(s,c,'gardens')
+            if in_gardens:
                 from ui import garden_journal
                 garden_journal.hud(self,g,p,s)
-            if not gardens.contact(p,s['day_time']):
+            if not in_gardens or not gardens.contact(p,s['day_time']):
                 ferry_ui.hud_prompt(self,g,p)
         arts=ELEMENTS[el]
         move=key_labels(controls,'forward','left','backward','right')
@@ -361,7 +365,7 @@ class Interface:
                 self.text(result['status'],640,570,17,MUTED,center=True)
             return
         course=at_launch(p)
-        if course and has_glider(p['character']):
+        if course and has_glider(p['character']) and route.unlocked(s,p['character'],'sky:'+course.key):
             self.panel((426,578,428,48),222)
             self.text(f'{controls["interact"].upper()}   Vlieg {course.title}',640,588,18,INK,center=True)
 
@@ -377,7 +381,7 @@ class Interface:
             label=font.render(text,True,color)
             overlay.blit(label,label.get_rect(midtop=(318,y)))
         overlay.set_alpha(opacity)
-        self.surface.blit(overlay,(322,113))
+        self.surface.blit(overlay,(322,181 if g.current()['message_time']>0 else 113))
 
     def keeper_health(self,enemy):
         active=(232,147,101) if enemy['state']=='windup' else GOLD
@@ -405,9 +409,9 @@ class Interface:
         if label:
             self.panel((442,518,396,44),218)
             self.text(f'{key}   {label}',640,528,18,INK,center=True)
-    def objective_card(self,g,p,objective):
+    def objective_card(self,g,p,objective,chapter=None):
         self.panel((26,133,306,176),222)
-        self.text('REISDOEL',46,147,13,GOLD)
+        self.text(campaign.chapter_label(chapter) if chapter else 'REISDOEL',46,147,13,GOLD)
         if objective.position is not None:
             meters = round(math.dist((p['x'],p['z']),objective.position))
             self.text(f'{meters} m',277,147,14,GOLD,center=True)
@@ -447,14 +451,15 @@ class Interface:
 
     def minimap(self,s,p,g,objective):
         cx,cy=1158,122;r=86;pygame.draw.circle(self.surface,(12,33,40,220),(cx,cy),r);pygame.draw.circle(self.surface,(*GOLD,120),(cx,cy),r,1)
-        if not hasattr(self,'radar'):
-            self.radar = atlas.terrain_relief(645)
-            self.radar.set_alpha(177)
+        places = atlas.visible_landmarks(s,p['character'])
+        show_gardens = route.unlocked(s,p['character'],'gardens')
+        radar = atlas.terrain_relief(645,tuple(lm['id'] for lm in places),show_gardens,177)
+        if not hasattr(self,'radar_mask'):
             self.radar_mask = pygame.Surface((2*r,2*r),pygame.SRCALPHA)
             pygame.draw.circle(self.radar_mask,(255,255,255,255),(r,r),r-2)
             self.radar_view = pygame.Surface(self.radar_mask.get_size(),pygame.SRCALPHA)
         self.radar_view.fill((9,29,34,237))
-        self.radar_view.blit(self.radar,(r-round(322.5+p['x']*1.5),r-round(322.5+p['z']*1.5)))
+        self.radar_view.blit(radar,(r-round(322.5+p['x']*1.5),r-round(322.5+p['z']*1.5)))
         self.radar_view.blit(self.radar_mask,(0,0),special_flags=pygame.BLEND_RGBA_MULT)
         self.surface.blit(self.radar_view,(cx-r,cy-r))
         def marker(x,z,color,size):
@@ -463,8 +468,8 @@ class Interface:
                 center = (int(cx+dx),int(cy+dz))
                 pygame.draw.circle(self.surface,(15,28,31),center,size+1)
                 pygame.draw.circle(self.surface,color,center,size)
-        for lm in (ATLAS_LANDMARKS if s['archive']['started'] else LANDMARKS):marker(lm['x'],lm['z'],GOLD,4)
-        for npc in crossing.cast(p['character']):marker(npc['x'],npc['z'],(116,212,201),3)
+        for lm in places:marker(lm['x'],lm['z'],GOLD,4)
+        for npc in ferry_ui.witnesses(s,p['character']):marker(npc['x'],npc['z'],(116,212,201),3)
         for e in s['enemies']:
             if e['hp']>0:marker(e['x'],e['z'],(218,117,147),3)
         for item in s['items']:
@@ -474,9 +479,10 @@ class Interface:
         for ally in s['players']:
             if ally.get('shared_pin'):
                 marker(*ally['shared_pin'],atlas.PIN_COLOR,5)
-        marker(*gardens.VALLEY,(147,227,210),4)
-        for merchant in (False,True):
-            marker(*gardens.resident(s['day_time'],merchant),(116,212,201),3)
+        if show_gardens:
+            marker(*gardens.VALLEY,(147,227,210),4)
+            for merchant in (False,True):
+                marker(*gardens.resident(s['day_time'],merchant),(116,212,201),3)
         angle = g.camera.yaw
         arrow = [(cx+math.sin(angle+a)*size,cy+math.cos(angle+a)*size)
                  for a,size in ((0,12),(2.47,9),(math.pi,4),(-2.47,9))]
@@ -494,8 +500,8 @@ class Interface:
             scale = min(1.,(r-10)/max(1.,math.hypot(dx,dz)))
             self.objective_marker(cx+dx*scale,cy+dz*scale)
 
-    def page(self,g,p,s,choices,selected):
-        self.overlay();panel=g.panel;c=p['character'];self.panel((46,32,1188,738),245)
+    def page(self,g,p,s,choices,selected,view=None):
+        self.overlay();panel=view or g.panel;c=p['character'];self.panel((46,32,1188,738),245)
         if panel=='pause':
             journey.pause(self,g,c,choices[selected])
             return
@@ -516,49 +522,9 @@ class Interface:
                     self.text('Nog niet ontdekt',x+24,y+24,22,MUTED,True)
             self.button('Terug naar dagboek',(90,707,253,39),'panel:journal')
         elif panel=='journal':
-            self.title('Mijn reis','Dagboek','Kies een reisdoel of lees je inscripties terug.')
-            self.button('De watertuinen',(547,170,229,39),'panel:gardens',accent=True)
-            self.button('De sterrenpost',(791,170,190,39),'panel:starfall',accent=True)
-            self.button('Het mistbaken',(998,170,194,39),'panel:beacon')
-            self.button(lanterns.TITLE,(333,104,199,38),'panel:lanterns')
-            self.button('De laatste overtocht',(547,104,229,38),'panel:crossing',accent=True)
-            self.button('Sky Trails',(998,104,194,38),'panel:sky')
-            self.button('Moonwake',(791,104,190,38),'panel:moonwake')
-            self.text('DE DRIE HEILIGDOMMEN',90,240,17,GOLD)
-            txt='Nahl sloot het verdriet van twee werelden op in een kruik. Toen die brak, bleven drie echo’s achter bij de wachters. Herstel de heiligdommen in het bos, bij Mirrorwater en bij Cinder Gate. Bevrijd daarna Nahl in de noordelijke kloof.'
-            self.wrap(txt,90,279,510,20)
-            self.text('HERSTELDE ECHO’S',90,464,14,GOLD)
-            for i,lid in enumerate(SHRINES):
-                landmark = LANDMARK_BY_ID[lid]
-                restored = lid in s['quest']['seals']
-                y = 492 + i * 44
-                self.objective_marker(97,y+19,6,filled=restored)
-                self.text(landmark['name'],112,y+7,19)
-                if lid in choices:
-                    self.button('Gevolgd' if selected == lid else 'Volg',(415,y,148,36),'track:'+lid,accent=selected==lid)
-            if s['quest']['finished']:
-                self.text('EVENWICHT HERSTELD',90,638,21,(135,218,189),True)
-            else:
-                self.button('Je volgt het hoofdverhaal' if selected == 'story' else 'Volg het hoofdverhaal',(90,637,245,41),'track:story',accent=selected=='story')
-            self.text('KLEIN GEBAAR · NAOUFAL',670,240,17,GOLD)
-            if 'taro' in choices:
-                self.wrap(choices['taro'].instruction,670,279,480,19)
-                self.button('Gevolgd' if selected == 'taro' else 'Volg verzoek',(670,342,187,37),'track:taro',accent=selected=='taro')
-            else:
-                self.text('Voltooid · Vijf stemmen teruggebracht.',670,279,19)
-            self.text('ONTDEKKINGEN',670,389,17,GOLD)
-            self.button('Inscripties lezen',(957,379,222,38),'panel:records')
-            landmarks=ATLAS_LANDMARKS if s['archive']['started'] else LANDMARKS
-            self.wrap(', '.join(l['name'] for l in landmarks if l['id'] in c['discovered']),670,425,480,16)
-            self.text(f'{len(c["lore"])} herinneringen · {len(c["discovered"])}/{len(landmarks)} plekken ontdekt',670,520,16,MUTED)
-            if s['quest']['finished']:
-                self.text('THE DROWNED ARCHIVE',670,561,17,GOLD)
-                self.wrap(choices['story'].instruction,670,589,480,16)
-                self.button('Gevolgd' if selected=='story' else 'Volg hoofdstuk',(670,633,215,41),'track:story',accent=selected=='story')
-            else:
-                self.text('Zoek de stenen tabletten en de verborgen grot in het westen.',670,604,16,MUTED)
+            campaign.journal(self,s,c,choices['story'],selected)
         elif panel in ('map','place_pin'):
-            atlas.draw(self, g, p, choices[selected], selected, s['archive']['started'])
+            atlas.draw(self, g, p, choices[selected], selected)
             if panel=='place_pin':return
         elif panel=='sky':self.sky_page(g,p,selected,s['quest']['finished'])
         elif panel=='room':
@@ -600,7 +566,7 @@ class Interface:
         character=p['character']
         unlocked=has_glider(character)
         subtitle=f'Druk in de lucht op {jump} om te zweven. Blauwe luchtstromen tillen je op. Houd {block} vast om te duiken.'
-        self.title('Sky Trails','De Silkwing-routes',subtitle if unlocked else 'Praat met Ruben om de Silkwing en alle drie de routes te ontgrendelen.')
+        self.title('Sky Trails','De Silkwing-routes',subtitle if unlocked else 'Praat met Ruben voor de Silkwing. Na elke vlucht gaat de volgende route open.')
         if not unlocked:
             self.panel((90,254,1070,216))
             self.text('Ontmoet Ruben bij de windtempel',117,277,33,INK,True)
@@ -609,20 +575,27 @@ class Interface:
             if story_finished or 'sky' in character['discovered']:
                 self.button('Bezoek de windtempel',(353,401,231,42),'flight_travel:orin')
             self.button('Bekijk atlas',(90,627,220,43),'panel:map')
+            self.button('Terug naar dagboek',(328,627,224,43),'panel:journal')
             return
         records=character.get('sky_records',{})
         for i,course in enumerate(COURSES.values()):
             y=237+i*131
             self.panel((90,y,1080,114))
+            mark='sky:'+course.key
+            if not route.unlocked(g.snapshot,character,mark):
+                stamp(self.surface,'locked',(132,y+56),26,MUTED)
+                self.text(f'Route {i+1}   ·   Vergrendeld',167,y+22,23,MUTED,True)
+                self.text('Voltooi eerst de vorige route.',167,y+61,16,MUTED)
+                continue
             self.text(course.title,116,y+13,25,INK,True)
             self.text(f'{course.region}   ·   {len(course.gates)} poorten',117,y+52,15,MUTED)
             best=records.get(course.key)
-            mark='sky:'+course.key
             self.text(f'{medal(course,best)}   ·   {best/1000:.2f} s' if best else 'Nog geen tijd',445,y+19,18,GOLD)
             self.text(f'Goud ≤ {course.gold/1000:.1f} s   ·   Zilver ≤ {course.silver/1000:.1f} s',445,y+54,13,MUTED)
             self.button('Gevolgd' if selected==mark else 'Volg route',(765,y+34,160,43),'track:'+mark,accent=selected==mark)
             self.button('Naar het startpunt',(942,y+34,201,43),'flight_travel:'+course.key)
-        self.button('Terug naar atlas',(90,658,221,42),'panel:map')
+        self.button('Wereldatlas',(90,658,221,42),'panel:map')
+        self.button('Terug naar dagboek',(328,658,224,42),'panel:journal')
     def settings_page(self,g):
         st=g.settings;self.title('Beeld, geluid en besturing','Instellingen','Je wijzigingen worden meteen opgeslagen. Klik op een toets om hem te wijzigen.')
         self.text('GELUID EN CAMERA',90,214,15,GOLD)

@@ -3,7 +3,7 @@ import math
 import numpy as np
 from engine.geometry import triangle
 from engine.camera import look_at, perspective
-from world import starfall as story
+from world import starfall as story, story as route
 from world.terrain import height
 
 GOLD = (1., .68, .21)
@@ -127,6 +127,8 @@ def draw(renderer, p, now, near, lights, snapshot, portrait=False):
                 lights.append((gx,gy+2,gz,9.,GOLD))
     if near(*story.COURT,90):
         observatory(add,p,step,now,lights,snapshot['time'])
+        if snapshot['quest'].get('campaign') and route.unlocked(snapshot, c, 'echo'):
+            echo_gate(renderer, now, lights, 'echo_aren' in c['lore'])
     guiding = step >= story.DONE and not c.get('lio_resting')
     following = 0 < step < story.DONE and story.close(p, (-33.,119.),76)
     if (guiding or following) and not portrait and not p.get('gliding'):
@@ -199,3 +201,27 @@ def observatory(add,p,step,t,lights,sim_time):
     if step == story.DONE+1:
         for i in range(9):
             moth(add,-45+10*math.cos(t*.25+i*.7),15+2*math.sin(t+i),171+5*math.sin(t*.25+i*.7),t+i,-t*.25-i*.7,.92)
+
+
+def echo_gate(renderer, t, lights, freed):
+    """Two moving rings meet above the last waypoint at the observatory."""
+    x,z = route.FINALE
+    y = height(x,z)
+    color = AQUA if freed else GOLD
+    add = renderer.add
+    add('flat_ring',(x,y+.2,z),(3.8,.12,3.8),color,glow=.85)
+    for i, tone in enumerate((COPPER, color, PEARL)):
+        radius = 3.34-i*.22
+        add('ring',(x,y+3.4,z+1.8),(radius,radius,.65-i*.23),tone,
+            yaw=(i-1)*.25*math.sin(t),glow=.4+i*.25)
+    for i in range(12):
+        a = i*math.tau/12+t*.17
+        px,py = x+3.35*math.cos(a),y+3.4+3.35*math.sin(a)
+        star(add,px,py,z+1.8,.32 if i%3==0 else .16,PEARL,a)
+    for i in range(40):
+        age = (t*.24+i*.23)%1
+        a = i*2.4+t*.7
+        r = 2.85*(1.-age*.72)
+        renderer.sprites.add((x+r*math.cos(a),y+.3+age*6,z+1.8+r*math.sin(a)),
+                             (.11,.26),color,4,math.sin(age*math.pi)*.86)
+    lights.append((x,y+2.,z+1.,9.,color))

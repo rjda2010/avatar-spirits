@@ -10,8 +10,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import pygame
 from engine import game
 from player import progression
+from tests.campaign_checkpoint import save_checkpoint
 from world import gardens
 from world.objectives import objectives
+from world.terrain import height
 
 
 def play(g, captures):
@@ -104,9 +106,15 @@ def play(g, captures):
     click('panel:settings')
     click('difficulty')
     assert g.sim.difficulty=='normal'
-    g.action('leave')
-    click('gardens_start')
-    assert g.tracked_objective=='gardens'
+    save_checkpoint(g,'gardens')
+    click('play')
+    assert g.story_key=='gardens' and g.tracked_objective=='story'
+    # Skip only the journey from Haven to the valley. Nima starts the chapter.
+    player = g.current()
+    x,z = gardens.arrival(player['character'],g.sim.day_time)
+    player.update(x=x,z=z,y=height(x,z))
+    g.reset_view(player)
+    g.update(dt)
     if g.audio.enabled:
         assert g.audio.region=='gardens'
     frame('arrival')
@@ -116,6 +124,7 @@ def play(g, captures):
     press(pygame.K_RETURN)
     assert not g.dialogue
     press(pygame.K_ESCAPE)
+    click('panel:journal')
     click('panel:gardens')
     frame('journal')
     click('track:gardens')
@@ -160,14 +169,15 @@ def play(g, captures):
     assert g.state=='menu'
     if g.audio.enabled:
         assert not g.audio.landscape.falls.get_busy()
-    click('gardens_start')
+    click('play')
+    assert g.story_key=='ember'
     assert gardens.stage(g.current()['character'])==gardens.COMPLETE
     assert g._moon_scene is None
     g.action('leave')
     # Simulate a torn write and ensure that an earlier valid save is used.
     world_file = progression.SAVE_DIR/'world.json'
     world_file.write_bytes(b'{')
-    click('gardens_start')
+    click('play')
     assert g.state=='play' and 'hersteld' in g.notice
     g.action('leave')
     assert list(progression.SAVE_DIR.glob('world.json.corrupt-*'))

@@ -12,6 +12,7 @@ sys.path.insert(0,os.path.dirname(os.path.dirname(__file__)))
 import pygame
 import engine.game as game
 import player.progression as profiles
+from tests.campaign_checkpoint import save_checkpoint
 from world import crossing
 
 
@@ -21,12 +22,8 @@ def play(captures,ending,legacy):
         root=Path(tmp);saves=root/'saves';saves.mkdir()
         stack.enter_context(patch.object(game,'ROOT',root))
         stack.enter_context(patch.object(profiles,'SAVE_DIR',saves))
-        if legacy:
-            import shutil
-            from config import ROOT as project
-            for filename in ('character.json','characters.json','world.json'):
-                shutil.copyfile(project/'saves'/filename,saves/filename)
         g=game.Game(smoke=True)
+        g.window.hide()
         stack.callback(pygame.quit);stack.callback(g.audio.stop)
         dt=1/30
         def frame(label):
@@ -56,12 +53,16 @@ def play(captures,ending,legacy):
             assert g.dialogue and g.dialogue.get('scene')==label,(label,g.dialogue,g.current()['message'])
 
         g.update(dt);frame('titel')
-        click('ferry_start')
-        if not legacy:
-            assert g.state=='create'
-            click('element:water');click('haircut');frame('personage')
-            chosen=g.creation_hair;click('create');assert g.current()['character']['haircut']==chosen
-        else:
+        click('play')
+        assert g.state=='create'
+        click('element:water');click('haircut');frame('personage')
+        chosen=g.creation_hair;click('create');assert g.current()['character']['haircut']==chosen
+        save_checkpoint(g,'crossing',legacy)
+        click('play')
+        assert g.story_key=='crossing'
+        walk(*crossing.point('sena'),r=3.)
+        enter('sena')
+        if legacy:
             assert g.dialogue['scene']=='sena' and g.snapshot['quest']['finished']
             assert 'Nahl' in g.dialogue['pages'][0][1]
         frame('sena');press(pygame.K_ESCAPE)
@@ -109,7 +110,8 @@ def play(captures,ending,legacy):
         else:
             assert g.current()['ferry_lights']>=0.
             frame('naamlichtjes')
-        g.action('leave');click('ferry_start')
+        g.action('leave');click('play')
+        assert g.story_key=='beacon'
         assert crossing.stage(g.current()['character'])=='done'
         g.action('panel:character');frame('garderobe')
         print(f'Verified {ending} via SDL input, seven checkpoints on foot, dialogue cancellation, bell feedback, memory, epilogue, waterfront, journal and reload. Legacy world: {legacy}.',flush=True)
@@ -119,6 +121,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--captures',type=Path)
     parser.add_argument('--ending',choices=crossing.ENDINGS,default='watch')
-    parser.add_argument('--legacy',action='store_true',help='Use a temporary copy of an existing completed-campaign save')
+    parser.add_argument('--legacy',action='store_true',help='Simulate an older save with Nahl already freed')
     args=parser.parse_args()
     play(args.captures,args.ending,args.legacy)

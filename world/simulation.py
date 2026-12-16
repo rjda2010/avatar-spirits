@@ -314,7 +314,7 @@ class Simulation:
         if p['hp']<=0:return
         if kind=='jump':
             ground=floor_height(p['x'],p['z'])
-            if p['gliding'] or (flight.has_glider(p['character']) and p['y'] > ground + .32):
+            if p['gliding'] or (flight.has_glider(p['character']) and p['y'] > ground + .32 and self.unlocked(p,'sky')):
                 flight.toggle(self,p)
             elif p['vy'] <= 0 and p['y'] <= ground + .01:
                 p.update(vy=6.8, jump_buffer=0., landing=0.)
@@ -507,7 +507,7 @@ class Simulation:
             self.xp(ally,600);self.tell(ally,'Nahl kent zijn naam weer. Het evenwicht is hersteld. Je reis gaat verder.')
 
     def damage_player(self,p,damage,source):
-        if p['hp']<=0 or p.get('moon_flying') or p['invuln']>0 or p['y']>height(p['x'],p['z'])+4.2:return
+        if p['hp']<=0 or p.get('moon_flying') or p.get('echo_active') or p['invuln']>0 or p['y']>height(p['x'],p['z'])+4.2:return
         if source.get('kind') in ('wisp','brute','stalker','wing'):
             for field in self.fields.values():
                 if field['element']=='earth' and elements.wall_intercepts(field,source,p):
@@ -533,35 +533,50 @@ class Simulation:
             p['counter']=0.
             p['down']=5.;self.tell(p,'De lantaarns roepen je naar huis…')
 
+    def unlocked(self,p,key):
+        return True
+
+    def permit(self,p,key):
+        return self.unlocked(p,key)
+
+    def visit_chapters(self,p):
+        if gardens.visit(self,p):return True
+        if tidesong.visit(self,p):return True
+        if crossing.visit(self,p):return True
+        if starfall.visit(self,p):return True
+        if beacon.visit(self,p):return True
+        if lanterns.visit(self,p):return True
+        return False
+
+    def briefing(self,p):
+        return (self.archive.briefing(self,p) if self.quest['finished'] else 'Vroeger wachtte Nahl tot de laatste mens was uitgepraat. Toen het verdriet hem te veel werd, sloot hij het op in een kruik. Hoor je dat bonzen bij het bos? Daar zit de eerste scherf. Volg de echo’s naar het bos, Mirrorwater en Cinder Gate.')
+
     def interact(self,p):
         if p['hp']<=0:return
         if p['sky_run']:
             flight.abandon(self,p,'Run ended')
             return
         if p['gliding']:return
-        if gardens.visit(self,p):return
-        if tidesong.visit(self,p):return
-        if crossing.visit(self,p):return
-        if starfall.visit(self,p):return
-        if beacon.visit(self,p):return
-        if lanterns.visit(self,p):return
+        if self.visit_chapters(p):return
         course=flight.at_launch(p)
         if course:
+            if not self.permit(p,'sky:'+course.key):return
             if flight.has_glider(p['character']):
                 flight.launch(self,p,course)
             else:
                 self.tell(p,'Ruben heeft een zweefvleugel voor je in de windtempel.')
             return
         c=p['character']
-        for npc in crossing.cast(c):
+        for npc in sorted(crossing.cast(c), key=lambda npc: distance(p,npc)):
             if distance(p,npc)<4.5:
+                if npc['id']!='sena' and not self.permit(p,'taro' if npc['id']=='taro' else 'sky'):return
                 if npc['id']=='sena':
                     self.quest['started']=True
                     milestones=c.setdefault('milestones',[])
                     if 'reijer' not in milestones:
                         # The first briefing is a real step forward, not a silent conversation.
                         milestones.append('reijer');self.xp(p,FIRST_BRIEFING_XP)
-                    text=(self.archive.briefing(self,p) if self.quest['finished'] else 'Vroeger wachtte Nahl tot de laatste mens was uitgepraat. Toen het verdriet hem te veel werd, sloot hij het op in een kruik. Hoor je dat bonzen bij het bos? Daar zit de eerste scherf. Volg de echo’s naar het bos, Mirrorwater en Cinder Gate.')
+                    text=self.briefing(p)
                     self.emit('dialogue',player=p['id'],speaker='sena',name=npc['name'],text=text)
                 elif npc['id']=='taro':
                     if c['side_done']:text='Hoor je dat fluitje onder de steiger? Gisteren kreeg ik er zowaar antwoord op. Dat heb jij gedaan.'
@@ -570,7 +585,7 @@ class Simulation:
                         give_item(c,'tonic',3)
                         c['side_done']=True
                         self.xp(p,180)
-                        text='Vijf stemmen. Allemaal anders. Ik dacht dat ik dezelfde vijf noten terug zou krijgen. Hier, drie flesjes voor onderweg.'
+                        text='Hoor je dat? Het deuntje van Mira, mijn zus. Het staat nog in het veerboek bij haar laatste overtocht. Vraag Reijer waarom hij die bladzijde overslaat. Hier, drie flesjes voor onderweg.'
                     else:c['side_active']=True;text='Er zaten vijf geesten onder mijn steiger. Elke ochtend floten ze als ik begon te zagen. Breng me vijf druppels essentie, dan geef ik ze hun stemmen terug. Ik heb drie genezende drankjes voor je.'
                     self.emit('dialogue',player=p['id'],speaker='taro',name=npc['name'],text=text)
                 else:
@@ -580,10 +595,10 @@ class Simulation:
                         self.tell(p,'Je ruilt bij Ruben drie relieken voor één vaardigheidspunt.')
                     learned=flight.learn(self,p)
                     text=('Neem deze Silkwing. Spring en druk in de lucht nog eens op de springtoets om je vleugel te openen. De startplatforms staan bij Sky Trails in de atlas. Houd de blokkeertoets ingedrukt om te duiken.'
-                          if learned else 'De wachter van de kloof is je vijand niet. Hij is door het duister bevangen. Drie echo’s kunnen hem bevrijden. Spreek zijn naam uit. Nahl.')
+                          if learned else 'Hoor je de veerbel? Boven Haven draagt de wind haar tot aan de tempel. Verder naar het westen hoor ik soms een andere klok, diep onder het water.')
                     self.emit('dialogue',player=p['id'],speaker='orin',name=npc['name'],text=text)
                 return
-        if self.archive.interact(self,p):
+        if self.unlocked(p,'archive') and self.archive.interact(self,p):
             return
         for item in self.items:
             if not collectible_available(item,self.opened,c) or distance(p,item)>3.5:continue
@@ -605,6 +620,7 @@ class Simulation:
         for lm in LANDMARKS:
             if distance(p,lm)>11:continue
             lid=lm['id']
+            if not self.permit(p,lid):return
             if lid in ('grove','frost','ember'):
                 if self.enemies[lid]['hp']>0:self.tell(p,'Bevrijd de wachter om dit heiligdom te herstellen.')
                 elif lid not in self.quest['seals']:
@@ -623,7 +639,7 @@ class Simulation:
                     c['lore'].append('cave_secret')
                     give_item(c,'relic',3)
                     self.xp(p,160)
-                self.emit('dialogue',player=p['id'],name='De namen die zijn gebleven',text='Hier staan honderd namen in de steen gekerfd. Helemaal onderaan staat een nieuwe inscriptie. “Nahl, hoeder van de luisterplaatsen.”')
+                self.emit('dialogue',player=p['id'],name='De namen die zijn gebleven',text='Onder honderd namen staat “Nahl, hoeder van de luisterplaatsen”. Ernaast is een naam weggesleten. In de groeven fluit de wind. Op de wand herken je het teken van Rubens windpost.')
             else:self.tell(p,'Vanaf dit reispunt kun je via de atlas naar ontdekte plekken reizen.')
             return
         self.tell(p,'Ga dichter bij een persoon, schat of heiligdom staan.')
@@ -633,6 +649,7 @@ class Simulation:
         dt=min(dt,.06);self.time+=dt
         self.day_time = (self.day_time + dt) % 540.
         for p in self.players.values():
+            if p.get('echo_active'):continue
             beacon.step_demo(self, p, previous_time)
             if p['id'] in self.moon_runs:
                 self.step_moon(p['id'],dt)
@@ -664,7 +681,7 @@ class Simulation:
             for lm in ATLAS_LANDMARKS:
                 if lm['id']=='archive' and not self.archive.started:continue
                 in_range=archive_distance(p['x'],p['z'])<31 if lm['id']=='archive' else distance(p,lm)<18
-                if in_range and lm['id'] not in p['character']['discovered']:
+                if in_range and lm['id'] not in p['character']['discovered'] and self.unlocked(p,lm['id']):
                     p['character']['discovered'].append(lm['id']);self.xp(p,80)
                     if lm['id']=='archive':
                         self.emit('archive_title',player=p['id'],title='The Drowned Archive',subtitle='De westelijke moerassen')
@@ -704,7 +721,7 @@ class Simulation:
                 continue
             if e['id']=='rift' and len(self.quest['seals'])<3:continue
             e['flash']=max(0,e['flash']-dt);e['slow']=max(0,e['slow']-dt);e['timer']-=dt
-            targets=[p for p in self.players.values() if p['hp']>0 and not p.get('moon_flying')]
+            targets=[p for p in self.players.values() if p['hp']>0 and not p.get('moon_flying') and not p.get('echo_active')]
             if not targets:continue
             target=min(targets,key=lambda p:distance(p,e));d=distance(e,target)
             boss=e['kind'] in ('boss','final');reach=7 if boss else (13 if e['kind']=='wisp' else 2.5)
